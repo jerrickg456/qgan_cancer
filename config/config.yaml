@@ -1,0 +1,127 @@
+project:
+  name: "QDiff-GAN"
+  description: "Quantum-conditioned diffusion-GAN for breast histopathology research"
+  seed: 42
+
+device:
+  accelerator: "auto"
+  mixed_precision: true
+
+dataset:
+  name: "breakhis"
+  root: "BreakHis - Breast Cancer Histopathological Database/dataset_cancer_v1/dataset_cancer_v1/classificacao_binaria"
+  magnification: "all"
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  split_seed: 42
+  manifest_path: "data/processed/breakhis_manifest.jsonl"
+  stats_path: "results/dataset_stats.json"
+  preview_path: "results/dataset_preview.png"
+
+preprocessing:
+  image_size: 64
+  classifier_image_size: 224
+  normalization: "minus_one_one"
+  augmentation:
+    enabled: true
+    horizontal_flip: true
+    vertical_flip: true
+    rotation_limit: 45
+    random_crop: true
+    brightness_contrast: true
+    brightness_limit: 0.10
+    contrast_limit: 0.10
+
+quantum:
+  enabled: true
+  num_qubits: 4
+  num_layers: 2
+  backend: "default.qubit"
+  interface: "torch"
+  diff_method: "backprop"
+  force_float32: true
+
+conditioning:
+  latent_dim: 64
+  class_embedding_dim: 16
+  embedding_dim: 128
+
+diffusion:
+  timesteps: 1000
+  beta_start: 0.0001
+  beta_end: 0.02
+  beta_schedule: "linear"
+  unet_channels: [64, 128, 128, 256]
+  learning_rate: 0.0002
+  epochs: 50
+  batch_size: 2
+  gradient_accumulation_steps: 8
+  gradient_checkpointing: true
+  ema_decay: 0.999
+  sampling_method: "ddim"
+  ddim_steps: 50
+  sample_every_epochs: 5
+
+gan:
+  enabled: true
+  generator:
+    num_residual_blocks: 6
+  discriminator:
+    type: "patchgan"
+  loss:
+    type: "lsgan"
+    lambda_adversarial: 1.0
+    lambda_perceptual: 10.0
+    lambda_content: 1.0
+  learning_rate: 0.0002
+  beta1: 0.5
+  beta2: 0.999
+  epochs: 20
+  batch_size: 2
+  gradient_accumulation_steps: 8
+  spectral_norm: true
+
+classifier:
+  model: "efficientnet_b0"
+  pretrained: true
+  num_classes: 2
+  input_size: 224
+  learning_rate: 0.0001
+  weight_decay: 0.01
+  scheduler: "cosine"
+  epochs: 30
+  batch_size: 8
+  gradient_accumulation_steps: 1
+  early_stopping_patience: 5
+  synthetic_ratio: 0.5
+  regimes: ["C1", "C3", "C4"]
+
+generation:
+  num_images: 50
+  save_dir: "data/generated"
+  require_trained_checkpoint: true
+  metadata_sidecar: true
+
+evaluation:
+  fid_batch_size: 16
+  kid_subset_size: 100
+  minimum_recommended_samples: 2000
+  memorization_threshold: 0.05
+  realism_test:
+    enabled: true
+    epochs: 10
+  memorization_check:
+    enabled: true
+    top_k: 5
+
+paths:
+  checkpoints: "checkpoints"
+  results: "results"
+  logs: "results/logs"
+  experiments: "experiments"
+
+logging:
+  save_every_epochs: 5
+  log_interval: 10
+

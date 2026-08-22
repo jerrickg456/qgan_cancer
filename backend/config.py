@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 
-# Project root: the directory containing config.yaml
+# Project root: the repository root. The canonical config lives in config/.
 PROJECT_ROOT = Path(__file__).parent.parent.resolve()
 
 
@@ -21,34 +21,41 @@ class Config:
 
     def __init__(self, config_path: Optional[str] = None):
         if config_path is None:
-            config_path = PROJECT_ROOT / "config.yaml"
+            config_path = PROJECT_ROOT / "config" / "config.yaml"
         
         with open(config_path, "r") as f:
             self._cfg = yaml.safe_load(f)
         
-        self.project_name = self._cfg.get("project_name", "Quantum DGAN")
-        self.random_seed = self._cfg.get("random_seed", 42)
+        project = self._cfg.get("project", {})
+        self.project_name = project.get("name", "QDiff-GAN")
+        self.project_description = project.get("description", "")
+        self.random_seed = project.get("seed", 42)
         
         # Device
-        self.device = self._resolve_device(self._cfg.get("device", "auto"))
-        self.mixed_precision = self._cfg.get("mixed_precision", True)
+        device_cfg = self._cfg.get("device", {})
+        self.device = self._resolve_device(device_cfg.get("accelerator", "auto"))
+        self.mixed_precision = device_cfg.get("mixed_precision", True)
         
         # Dataset
         ds = self._cfg.get("dataset", {})
         self.dataset_name = ds.get("name", "breakhis")
-        self.breakhis_root = str(PROJECT_ROOT / ds.get("breakhis_root", "data/raw/BreaKHis_v1"))
+        self.breakhis_root = str(PROJECT_ROOT / ds.get("root", "data/raw/BreaKHis_v1"))
         self.bach_root = str(PROJECT_ROOT / ds.get("bach_root", "data/raw/BACH"))
-        self.magnification = ds.get("magnification", "200X")
+        self.magnification = ds.get("magnification", "all")
         self.train_ratio = ds.get("train_ratio", 0.7)
         self.val_ratio = ds.get("val_ratio", 0.15)
         self.test_ratio = ds.get("test_ratio", 0.15)
         self.patient_level_split = ds.get("patient_level_split", True)
         self.split_seed = ds.get("split_seed", 42)
+        self.manifest_path = str(PROJECT_ROOT / ds.get("manifest_path", "data/processed/breakhis_manifest.jsonl"))
+        self.dataset_stats_path = str(PROJECT_ROOT / ds.get("stats_path", "results/dataset_stats.json"))
+        self.dataset_preview_path = str(PROJECT_ROOT / ds.get("preview_path", "results/dataset_preview.png"))
         
         # Preprocessing
         pp = self._cfg.get("preprocessing", {})
-        self.image_size = pp.get("image_size", 128)
-        self.normalization = pp.get("normalization", "imagenet")
+        self.image_size = pp.get("image_size", 64)
+        self.classifier_image_size = pp.get("classifier_image_size", 224)
+        self.normalization = pp.get("normalization", "minus_one_one")
         self.stain_normalization = pp.get("stain_normalization", False)
         aug = pp.get("augmentation", {})
         self.augmentation_enabled = aug.get("enabled", True)
@@ -67,16 +74,18 @@ class Config:
         self.quantum_layers = q.get("num_layers", 2)
         self.quantum_backend = q.get("backend", "default.qubit")
         self.quantum_interface = q.get("interface", "torch")
+        self.quantum_diff_method = q.get("diff_method", "backprop")
+        self.quantum_force_float32 = q.get("force_float32", True)
         
         # Latent
-        lt = self._cfg.get("latent", {})
-        self.latent_dim = lt.get("dim", 64)
+        lt = self._cfg.get("conditioning", {})
+        self.latent_dim = lt.get("latent_dim", 64)
         self.class_embedding_dim = lt.get("class_embedding_dim", 16)
-        self.conditioning_dim = lt.get("conditioning_dim", 128)
+        self.conditioning_dim = lt.get("embedding_dim", 128)
         
         # Diffusion
         diff = self._cfg.get("diffusion", {})
-        self.diffusion_timesteps = diff.get("timesteps", 100)
+        self.diffusion_timesteps = diff.get("timesteps", 1000)
         self.beta_start = diff.get("beta_start", 0.0001)
         self.beta_end = diff.get("beta_end", 0.02)
         self.beta_schedule = diff.get("beta_schedule", "linear")
@@ -89,6 +98,7 @@ class Config:
         self.ema_decay = diff.get("ema_decay", 0.999)
         self.sampling_method = diff.get("sampling_method", "ddpm")
         self.ddim_steps = diff.get("ddim_steps", 50)
+        self.diffusion_sample_every = diff.get("sample_every_epochs", 5)
         
         # GAN
         gan = self._cfg.get("gan", {})
@@ -139,11 +149,16 @@ class Config:
         gn = self._cfg.get("generation", {})
         self.generation_num_images = gn.get("num_images", 50)
         self.generation_save_dir = str(PROJECT_ROOT / gn.get("save_dir", "data/generated"))
+        self.require_trained_checkpoint = gn.get("require_trained_checkpoint", True)
+        self.metadata_sidecar = gn.get("metadata_sidecar", True)
         
         # Logging
+        paths = self._cfg.get("paths", {})
         lg = self._cfg.get("logging", {})
-        self.log_dir = str(PROJECT_ROOT / lg.get("log_dir", "results/logs"))
-        self.checkpoint_dir = str(PROJECT_ROOT / lg.get("checkpoint_dir", "checkpoints"))
+        self.log_dir = str(PROJECT_ROOT / paths.get("logs", "results/logs"))
+        self.checkpoint_dir = str(PROJECT_ROOT / paths.get("checkpoints", "checkpoints"))
+        self.results_dir = str(PROJECT_ROOT / paths.get("results", "results"))
+        self.experiments_dir = str(PROJECT_ROOT / paths.get("experiments", "experiments"))
         self.save_every_epochs = lg.get("save_every_epochs", 5)
         self.log_interval = lg.get("log_interval", 10)
     

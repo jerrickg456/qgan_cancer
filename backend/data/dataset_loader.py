@@ -65,12 +65,17 @@ def extract_breakhis_patient_id(filename: str) -> str:
     Extract patient ID from BreakHis filename.
     Example: SOB_B_A-14-22549AB-40-001.png -> 14-22549AB
     """
-    # Pattern: SOB_{B/M}_{subtype}-{patient_id}-{magnification}-{seq}.png
-    match = re.match(r"SOB_[BM]_\w+-(.+?)-\d+X?-\d+", filename)
+    # Anchor magnification and sequence at the end. A generic non-greedy
+    # numeric pattern incorrectly parsed thousands of patients as just "14".
+    match = re.match(
+        r"^SOB_[BM]_[A-Z]+-(?P<patient>.+?)-(?P<mag>40|100|200|400)"
+        r"X?-(?P<sequence>\d+)\.[^.]+$",
+        filename,
+        flags=re.IGNORECASE,
+    )
     if match:
-        return match.group(1)
-    # Fallback: use full filename stem as ID (prevents silent failures)
-    return Path(filename).stem
+        return match.group("patient")
+    raise ValueError(f"Unrecognized BreakHis filename: {filename}")
 
 
 def scan_breakhis(root_dir: str, magnification: str = "all") -> list[dict]:

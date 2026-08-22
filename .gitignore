@@ -27,13 +27,14 @@ BreakHis - Breast Cancer Histopathological Database/
 dataset/
 data/raw/
 data/processed/
+data/splits/
 
 # Runtime artifacts
-checkpoints/
-experiments/
-results/
-data/generated/
-data/demo/
+/checkpoints/
+/experiments/
+/results/
+/data/generated/
+/data/demo/
 *.pt
 *.pth
 *.ckpt
@@ -44,4 +45,3 @@ data/demo/
 .env.*
 !.env.example
 config.local.yaml
-
