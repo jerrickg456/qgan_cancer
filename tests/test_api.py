@@ -1,0 +1,41 @@
+"""
+API Integration tests using FastAPI TestClient.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+from backend.main import app
+
+client = TestClient(app)
+
+
+def test_health_endpoint():
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "healthy"
+    assert "gpu_info" in data
+
+
+def test_quantum_circuit_endpoint():
+    response = client.get("/api/quantum/circuit")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["num_qubits"] == 4
+    assert "ascii_diagram" in data
+    assert "gate_counts" in data
+
+
+def test_datasets_endpoint():
+    response = client.get("/api/datasets")
+    assert response.status_code == 200
+    data = response.json()
+    assert "datasets" in data
+
+
+def test_experiments_endpoint():
+    response = client.get("/api/experiments")
+    assert response.status_code == 200
+    data = response.json()
+    assert "ablation_table" in data
+    assert "classifier_comparison" in data

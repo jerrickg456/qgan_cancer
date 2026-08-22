@@ -1,0 +1,79 @@
+"""
+Unit and integration tests for core model components:
+- Quantum feature layer
+- DDPM Unet
+- GAN Refiner & Discriminator
+- Classifier & Grad-CAM
+"""
+
+import pytest
+import torch
+from backend.config import get_config
+from backend.models.quantum_layer import QuantumFeatureLayer
+from backend.models.diffusion import DDPM, LightweightUNet
+from backend.models.gan import RefinementGAN, PatchGANDiscriminator
+from backend.models.classifier import HistopathologyClassifier
+from backend.models.explainability import GradCAM
+
+
+@pytest.fixture
+def config():
+    return get_config()
+
+
+def test_quantum_feature_layer(config):
+    ql = QuantumFeatureLayer(
+        latent_dim=config.latent_dim,
+        num_qubits=config.num_qubits,
+        num_layers=config.quantum_layers,
+        conditioning_dim=config.conditioning_dim,
+    )
+    z = torch.randn(2, config.latent_dim)
+    labels = torch.tensor([0, 1])
+    out = ql(z, labels)
+    assert out.shape == (2, config.conditioning_dim)
+    assert out.dtype == torch.float32
+
+
+def test_ddpm_unet(config):
+    unet = LightweightUNet(
+        in_channels=3,
+        out_channels=3,
+        channels=config.unet_channels,
+        conditioning_dim=config.conditioning_dim,
+        use_gradient_checkpointing=False,
+    )
+    x = torch.randn(2, 3, config.image_size, config.image_size)
+    t = torch.tensor([10, 20])
+    c = torch.randn(2, config.conditioning_dim)
+    out = unet(x, t, c)
+    assert out.shape == (2, 3, config.image_size, config.image_size)
+
+
+def test_gan_refiner(config):
+    gan = RefinementGAN(
+        in_channels=3,
+        num_residual_blocks=2,
+    )
+    x = torch.randn(2, 3, config.image_size, config.image_size)
+    refined = gan(x)
+    assert refined.shape == (2, 3, config.image_size, config.image_size)
+
+
+def test_patchgan_discriminator(config):
+    disc = PatchGANDiscriminator(in_channels=3)
+    x = torch.randn(2, 3, config.image_size, config.image_size)
+    out = disc(x)
+    assert out.ndim == 4
+    assert out.shape[0] == 2
+
+
+def test_classifier_and_gradcam(config):
+    clf = HistopathologyClassifier(num_classes=config.num_classes, pretrained=False)
+    x = torch.randn(2, 3, config.image_size, config.image_size)
+    logits = clf(x)
+    assert logits.shape == (2, config.num_classes)
+
+    explainer = GradCAM(clf)
+    res = explainer.generate(x[0].unsqueeze(0), target_class=0)
+    assert res["cam_raw"].shape == (config.image_size, config.image_size)

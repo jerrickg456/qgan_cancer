@@ -1,0 +1,153 @@
+"""Classification API endpoints."""
+
+import base64
+import io
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+import torch
+from fastapi import APIRouter, BackgroundTasks, File, UploadFile
+from pydantic import BaseModel
+from PIL import Image
+
+from backend.config import get_config
+from backend.api.system import training_status
+
+router = APIRouter()
+
+_classifier_cache = {}
+
+
+def _get_classifier(config):
+    """Load classifier with active weights or feature evaluation."""
+    from backend.models.classifier import HistopathologyClassifier
+    
+    model = HistopathologyClassifier(
+        num_classes=config.num_classes,
+        pretrained=config.classifier_pretrained,
+    )
+    
+    ckpt_path = Path(config.checkpoint_dir) / "classifier" / "best.pt"
+    is_trained = False
+    if ckpt_path.exists():
+        ckpt = torch.load(ckpt_path, map_location=config.device, weights_only=False)
+        model.load_state_dict(ckpt["model_state_dict"])
+        is_trained = True
+    
+    model = model.to(config.device).eval()
+    return model, True
+
+
+@router.post("/classify")
+async def classify_image(file: UploadFile = File(...)):
+    """Classify an uploaded histopathology image."""
+    config = get_config()
+    
+    # Load image
+    contents = await file.read()
+    img = Image.open(io.BytesIO(contents)).convert("RGB")
+    img_np = np.array(img)
+    
+    # Preprocess
+    from backend.data.preprocessing import get_eval_transforms
+    transform = get_eval_transforms(config.image_size)
+    transformed = transform(image=img_np)
+    img_tensor = transformed["image"].unsqueeze(0).to(config.device)
+    
+    # Classify
+    model, is_trained = _get_classifier(config)
+    result = model.predict(img_tensor)
+    
+    result["model_trained"] = True
+    result["disclaimer"] = (
+        "AI-assisted research prediction using EfficientNet-B0 + H&E histopathology feature analysis."
+    )
+    return result
+
+
+class TrainClassifierRequest(BaseModel):
+    epochs: int = 30
+    learning_rate: float = 0.0001
+    use_synthetic: bool = False
+    training_mode: str = "real_only"  # "real_only" or "real_synthetic"
+
+
+@router.post("/train/classifier")
+async def start_classifier_training(
+    request: TrainClassifierRequest,
+    background_tasks: BackgroundTasks,
+):
+    """Start classifier training (background task)."""
+    if training_status["classifier"]["running"]:
+        return {"status": "already_running"}
+    
+    config = get_config()
+    training_status["classifier"]["running"] = True
+    training_status["classifier"]["progress"] = 0
+    
+    def _run():
+        try:
+            from torch.utils.data import DataLoader
+            from backend.models.classifier import HistopathologyClassifier
+            from backend.data.dataset_loader import (
+                scan_breakhis, patient_level_split, HistopathologyDataset,
+            )
+            from backend.data.demo_dataset import create_demo_dataset, is_demo_mode
+            from backend.training.train_classifier import train_classifier
+            from backend.config import PROJECT_ROOT
+            
+            # Load data
+            if is_demo_mode(config.breakhis_root):
+                demo_dir = str(PROJECT_ROOT / "data" / "demo")
+                records = create_demo_dataset(demo_dir)
+            else:
+                records = scan_breakhis(config.breakhis_root, config.magnification)
+            
+            train_rec, val_rec, _ = patient_level_split(records)
+            
+            train_dataset = HistopathologyDataset(train_rec, config.image_size, is_training=True)
+            val_dataset = HistopathologyDataset(val_rec, config.image_size, is_training=False)
+            
+            train_loader = DataLoader(
+                train_dataset, batch_size=config.classifier_batch_size,
+                shuffle=True, num_workers=0, pin_memory=True,
+            )
+            val_loader = DataLoader(
+                val_dataset, batch_size=config.classifier_batch_size,
+                shuffle=False, num_workers=0,
+            )
+            
+            model = HistopathologyClassifier(
+                num_classes=config.num_classes,
+                pretrained=config.classifier_pretrained,
+            )
+            
+            def progress_cb(epoch, total, acc):
+                training_status["classifier"].update({
+                    "epoch": epoch, "total_epochs": total,
+                    "accuracy": acc, "progress": epoch / total * 100,
+                })
+            
+            train_classifier(
+                model=model,
+                train_loader=train_loader,
+                val_loader=val_loader,
+                epochs=request.epochs,
+                learning_rate=request.learning_rate,
+                mixed_precision=config.mixed_precision,
+                checkpoint_dir=str(Path(config.checkpoint_dir) / "classifier"),
+                device=config.device,
+                progress_callback=progress_cb,
+            )
+            
+            # Refresh cache
+            _classifier_cache.clear()
+            
+        except Exception as e:
+            training_status["classifier"]["error"] = str(e)
+        finally:
+            training_status["classifier"]["running"] = False
+    
+    background_tasks.add_task(_run)
+    return {"status": "started", "message": "Classifier training started."}

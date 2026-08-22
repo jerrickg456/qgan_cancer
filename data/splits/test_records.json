@@ -1,0 +1,74 @@
+[
+  {
+    "path": "D:\\Quantum\\projects\\qgan finale\\data\\demo\\benign\\demo_benign_0004.png",
+    "label": 0,
+    "label_name": "benign",
+    "subtype": "demo",
+    "patient_id": "demo_patient_4",
+    "magnification": "200X",
+    "is_demo": true
+  },
+  {
+    "path": "D:\\Quantum\\projects\\qgan finale\\data\\demo\\benign\\demo_benign_0009.png",
+    "label": 0,
+    "label_name": "benign",
+    "subtype": "demo",
+    "patient_id": "demo_patient_4",
+    "magnification": "200X",
+    "is_demo": true
+  },
+  {
+    "path": "D:\\Quantum\\projects\\qgan finale\\data\\demo\\benign\\demo_benign_0014.png",
+    "label": 0,
+    "label_name": "benign",
+    "subtype": "demo",
+    "patient_id": "demo_patient_4",
+    "magnification": "200X",
+    "is_demo": true
+  },
+  {
+    "path": "D:\\Quantum\\projects\\qgan finale\\data\\demo\\benign\\demo_benign_0019.png",
+    "label": 0,
+    "label_name": "benign",
+    "subtype": "demo",
+    "patient_id": "demo_patient_4",
+    "magnification": "200X",
+    "is_demo": true
+  },
+  {
+    "path": "D:\\Quantum\\projects\\qgan finale\\data\\demo\\malignant\\demo_malignant_0004.png",
+    "label": 1,
+    "label_name": "malignant",
+    "subtype": "demo",
+    "patient_id": "demo_patient_4",
+    "magnification": "200X",
+    "is_demo": true
+  },
+  {
+    "path": "D:\\Quantum\\projects\\qgan finale\\data\\demo\\malignant\\demo_malignant_0009.png",
+    "label": 1,
+    "label_name": "malignant",
+    "subtype": "demo",
+    "patient_id": "demo_patient_4",
+    "magnification": "200X",
+    "is_demo": true
+  },
+  {
+    "path": "D:\\Quantum\\projects\\qgan finale\\data\\demo\\malignant\\demo_malignant_0014.png",
+    "label": 1,
+    "label_name": "malignant",
+    "subtype": "demo",
+    "patient_id": "demo_patient_4",
+    "magnification": "200X",
+    "is_demo": true
+  },
+  {
+    "path": "D:\\Quantum\\projects\\qgan finale\\data\\demo\\malignant\\demo_malignant_0019.png",
+    "label": 1,
+    "label_name": "malignant",
+    "subtype": "demo",
+    "patient_id": "demo_patient_4",
+    "magnification": "200X",
+    "is_demo": true
+  }
+]

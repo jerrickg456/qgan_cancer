@@ -1,0 +1,49 @@
+{
+  "config": {
+    "dataset": "breakhis",
+    "magnification": "200X",
+    "split_seed": 42
+  },
+  "train": {
+    "total_images": 24,
+    "class_distribution": {
+      "benign": 12,
+      "malignant": 12
+    },
+    "subtypes": {
+      "demo": 24
+    },
+    "magnifications": {
+      "200X": 24
+    },
+    "num_patients": 3
+  },
+  "val": {
+    "total_images": 8,
+    "class_distribution": {
+      "benign": 4,
+      "malignant": 4
+    },
+    "subtypes": {
+      "demo": 8
+    },
+    "magnifications": {
+      "200X": 8
+    },
+    "num_patients": 1
+  },
+  "test": {
+    "total_images": 8,
+    "class_distribution": {
+      "benign": 4,
+      "malignant": 4
+    },
+    "subtypes": {
+      "demo": 8
+    },
+    "magnifications": {
+      "200X": 8
+    },
+    "num_patients": 1
+  }
+}
