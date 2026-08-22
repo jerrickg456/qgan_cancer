@@ -2,6 +2,7 @@
 
 import base64
 import io
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -10,10 +11,10 @@ from pydantic import BaseModel
 
 from backend.config import get_config, PROJECT_ROOT
 from backend.data.dataset_loader import (
-    scan_breakhis, scan_bach, patient_level_split, random_split,
+    scan_bach, random_split,
     compute_dataset_statistics, save_split_info,
 )
-from backend.data.demo_dataset import create_demo_dataset, is_demo_mode
+from backend.data.dataset_manager import build_breakhis_manifest
 
 router = APIRouter()
 
@@ -21,7 +22,31 @@ router = APIRouter()
 class DatasetAnalyzeRequest(BaseModel):
     dataset_name: str = "breakhis"
     dataset_path: Optional[str] = None
-    magnification: str = "200X"
+    magnification: str = "all"
+
+
+@router.get("/dataset/summary")
+async def dataset_summary():
+    """Return the last measured dataset preparation summary."""
+    config = get_config()
+    stats_path = Path(config.dataset_stats_path)
+    if not stats_path.is_file():
+        raise HTTPException(
+            404, "Dataset statistics not found. Run python scripts/prepare_dataset.py first."
+        )
+    with stats_path.open("r", encoding="utf-8") as handle:
+        stats = json.load(handle)
+    total = stats["all"]
+    return {
+        "total_images": total["images"],
+        "num_patients": total["patients"],
+        "class_distribution": total["classes"],
+        "magnifications": total["magnifications"],
+        "magnification": stats["magnification_filter"],
+        "splits": stats["splits"],
+        "patient_leakage": stats["patient_leakage"],
+        "is_demo": False,
+    }
 
 
 @router.get("/datasets")
@@ -29,7 +54,7 @@ async def list_datasets():
     """List available datasets and their status."""
     config = get_config()
     
-    breakhis_available = not is_demo_mode(config.breakhis_root)
+    breakhis_available = Path(config.breakhis_root).is_dir()
     bach_available = Path(config.bach_root).exists()
     
     return {
@@ -53,7 +78,7 @@ async def list_datasets():
                 "primary": False,
             },
         ],
-        "demo_mode": not breakhis_available,
+        "demo_mode": False,
     }
 
 
@@ -70,23 +95,21 @@ async def analyze_dataset(request: DatasetAnalyzeRequest):
         else:
             root = config.breakhis_root
         
-        # Check if demo mode
-        if is_demo_mode(root):
-            # Create demo dataset
-            demo_dir = str(PROJECT_ROOT / "data" / "demo")
-            records = create_demo_dataset(demo_dir, num_per_class=20, image_size=config.image_size)
-            train_rec, val_rec, test_rec = patient_level_split(
-                records, config.train_ratio, config.val_ratio, config.test_ratio, config.split_seed
+        try:
+            records, _ = build_breakhis_manifest(
+                root,
+                request.magnification,
+                config.train_ratio,
+                config.val_ratio,
+                config.test_ratio,
+                config.split_seed,
             )
-            is_demo = True
-        else:
-            records = scan_breakhis(root, request.magnification)
-            if not records:
-                raise HTTPException(404, f"No images found in {root}")
-            train_rec, val_rec, test_rec = patient_level_split(
-                records, config.train_ratio, config.val_ratio, config.test_ratio, config.split_seed
-            )
-            is_demo = False
+        except (FileNotFoundError, RuntimeError, ValueError) as error:
+            raise HTTPException(404, str(error)) from error
+        train_rec = [record for record in records if record["split"] == "train"]
+        val_rec = [record for record in records if record["split"] == "val"]
+        test_rec = [record for record in records if record["split"] == "test"]
+        is_demo = False
     
     elif request.dataset_name == "bach":
         root = dataset_path or config.bach_root

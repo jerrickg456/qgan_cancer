@@ -19,6 +19,7 @@ Results are only populated after actual experiments. Never fabricated.
 """
 
 import json
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
@@ -29,20 +30,16 @@ import torch
 from backend.config import Config
 
 
-# Ablation configuration definitions
+# Locked core generation ablations. Additional configurations can be added as
+# stretch experiments after A/B/C have measured results.
 ABLATION_CONFIGS = {
     "A": {"name": "GAN only", "quantum": False, "diffusion": False, "gan": True},
-    "B": {"name": "Diffusion only", "quantum": False, "diffusion": True, "gan": False},
-    "C": {"name": "Diffusion + GAN", "quantum": False, "diffusion": True, "gan": True},
-    "D": {"name": "Quantum + Diffusion", "quantum": True, "diffusion": True, "gan": False},
-    "E": {"name": "Quantum + Diffusion + GAN", "quantum": True, "diffusion": True, "gan": True},
-    "F": {"name": "Classical + Diffusion + GAN", "quantum": False, "diffusion": True, "gan": True,
-          "classical_conditioning": True},
+    "B": {"name": "Classical diffusion + GAN", "quantum": False, "diffusion": True, "gan": True},
+    "C": {"name": "Quantum diffusion + GAN", "quantum": True, "diffusion": True, "gan": True},
 }
 
 CLASSIFIER_EXPERIMENTS = {
     "C1": {"name": "Real only", "use_synthetic": False, "use_augmentation": False},
-    "C2": {"name": "Real + Augmentation", "use_synthetic": False, "use_augmentation": True},
     "C3": {"name": "Real + Classical Synthetic", "use_synthetic": True, "quantum_synthetic": False},
     "C4": {"name": "Real + Quantum Synthetic", "use_synthetic": True, "quantum_synthetic": True},
 }
@@ -85,6 +82,7 @@ class ExperimentManager:
             "status": "pending",
             "results": None,
             "system_info": self._get_system_info(),
+            "git_commit": self._git_commit(),
         }
         
         with open(exp_dir / "metadata.json", "w") as f:
@@ -109,9 +107,16 @@ class ExperimentManager:
             metadata = {}
         
         metadata["status"] = status
+        if status == "running" and not metadata.get("started_at"):
+            metadata["started_at"] = datetime.now().isoformat()
         if results:
             metadata["results"] = results
             metadata["completed_at"] = datetime.now().isoformat()
+            if metadata.get("started_at"):
+                started = datetime.fromisoformat(metadata["started_at"])
+                metadata["duration_seconds"] = (
+                    datetime.now() - started
+                ).total_seconds()
         
         with open(meta_path, "w") as f:
             json.dump(metadata, f, indent=2, default=str)
@@ -229,3 +234,12 @@ class ExperimentManager:
             props = torch.cuda.get_device_properties(0)
             info["vram_total_gb"] = round(props.total_memory / (1024 ** 3), 2)
         return info
+
+    @staticmethod
+    def _git_commit() -> Optional[str]:
+        try:
+            return subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL
+            ).strip()
+        except (OSError, subprocess.CalledProcessError):
+            return None

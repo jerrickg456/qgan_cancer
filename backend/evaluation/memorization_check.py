@@ -16,6 +16,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torchvision.models as models
+from torchvision.transforms.functional import normalize
 from torch.utils.data import DataLoader, TensorDataset
 from scipy.spatial.distance import cdist
 
@@ -52,7 +53,12 @@ class MemorizationChecker:
         loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
         
         for (batch,) in loader:
-            feats = self.encoder(batch.to(self.device))
+            batch = normalize(
+                batch.to(self.device),
+                mean=[0.485, 0.456, 0.406],
+                std=[0.229, 0.224, 0.225],
+            )
+            feats = self.encoder(batch)
             features.append(feats.cpu().numpy())
         
         return np.concatenate(features, axis=0)
@@ -63,6 +69,7 @@ class MemorizationChecker:
         generated_images: torch.Tensor,
         top_k: int = 5,
         batch_size: int = 16,
+        warning_threshold: float = 0.05,
     ) -> dict:
         """
         Run memorization check.
@@ -107,6 +114,8 @@ class MemorizationChecker:
             "std_distance": float(np.std(nearest_dist)),
             "suspicious_pairs": pairs,
             "all_distances": nearest_dist.tolist(),
+            "warning_threshold": warning_threshold,
+            "flagged_near_duplicates": int((nearest_dist <= warning_threshold).sum()),
             "interpretation": _interpret_memorization(float(np.min(nearest_dist))),
             "disclaimer": (
                 "This is a memorization/novelty diagnostic. Low distances "

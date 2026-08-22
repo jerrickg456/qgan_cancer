@@ -7,7 +7,7 @@ from typing import Optional
 
 import numpy as np
 import torch
-from fastapi import APIRouter, BackgroundTasks, File, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, UploadFile, HTTPException
 from pydantic import BaseModel
 from PIL import Image
 
@@ -26,17 +26,27 @@ def _get_classifier(config):
     model = HistopathologyClassifier(
         num_classes=config.num_classes,
         pretrained=config.classifier_pretrained,
+        input_size=config.classifier_image_size,
     )
     
-    ckpt_path = Path(config.checkpoint_dir) / "classifier" / "best.pt"
+    ckpt_path = (
+        Path(config.checkpoint_dir)
+        / "classifier"
+        / config.classifier_active_regime
+        / "best.pt"
+    )
     is_trained = False
     if ckpt_path.exists():
         ckpt = torch.load(ckpt_path, map_location=config.device, weights_only=False)
         model.load_state_dict(ckpt["model_state_dict"])
         is_trained = True
     
+    if not is_trained:
+        raise FileNotFoundError(
+            f"Classifier checkpoint not found: {ckpt_path}. Train C1/C3/C4 first."
+        )
     model = model.to(config.device).eval()
-    return model, True
+    return model, is_trained
 
 
 @router.post("/classify")
@@ -56,10 +66,13 @@ async def classify_image(file: UploadFile = File(...)):
     img_tensor = transformed["image"].unsqueeze(0).to(config.device)
     
     # Classify
-    model, is_trained = _get_classifier(config)
+    try:
+        model, is_trained = _get_classifier(config)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     result = model.predict(img_tensor)
     
-    result["model_trained"] = True
+    result["model_trained"] = is_trained
     result["disclaimer"] = (
         "AI-assisted research prediction using EfficientNet-B0 + H&E histopathology feature analysis."
     )
@@ -90,21 +103,21 @@ async def start_classifier_training(
         try:
             from torch.utils.data import DataLoader
             from backend.models.classifier import HistopathologyClassifier
-            from backend.data.dataset_loader import (
-                scan_breakhis, patient_level_split, HistopathologyDataset,
-            )
-            from backend.data.demo_dataset import create_demo_dataset, is_demo_mode
+            from backend.data.dataset_loader import HistopathologyDataset
+            from backend.data.dataset_manager import build_breakhis_manifest
             from backend.training.train_classifier import train_classifier
             from backend.config import PROJECT_ROOT
             
-            # Load data
-            if is_demo_mode(config.breakhis_root):
-                demo_dir = str(PROJECT_ROOT / "data" / "demo")
-                records = create_demo_dataset(demo_dir)
-            else:
-                records = scan_breakhis(config.breakhis_root, config.magnification)
-            
-            train_rec, val_rec, _ = patient_level_split(records)
+            records, _ = build_breakhis_manifest(
+                config.breakhis_root,
+                config.magnification,
+                config.train_ratio,
+                config.val_ratio,
+                config.test_ratio,
+                config.split_seed,
+            )
+            train_rec = [record for record in records if record["split"] == "train"]
+            val_rec = [record for record in records if record["split"] == "val"]
             
             train_dataset = HistopathologyDataset(train_rec, config.image_size, is_training=True)
             val_dataset = HistopathologyDataset(val_rec, config.image_size, is_training=False)
@@ -121,6 +134,7 @@ async def start_classifier_training(
             model = HistopathologyClassifier(
                 num_classes=config.num_classes,
                 pretrained=config.classifier_pretrained,
+                input_size=config.classifier_image_size,
             )
             
             def progress_cb(epoch, total, acc):
@@ -136,7 +150,11 @@ async def start_classifier_training(
                 epochs=request.epochs,
                 learning_rate=request.learning_rate,
                 mixed_precision=config.mixed_precision,
-                checkpoint_dir=str(Path(config.checkpoint_dir) / "classifier"),
+                checkpoint_dir=str(
+                    Path(config.checkpoint_dir)
+                    / "classifier"
+                    / config.classifier_active_regime
+                ),
                 device=config.device,
                 progress_callback=progress_cb,
             )

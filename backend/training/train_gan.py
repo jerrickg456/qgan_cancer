@@ -15,18 +15,19 @@ from typing import Optional
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from torch.cuda.amp import GradScaler, autocast
+from torch.amp import GradScaler, autocast
 from tqdm import tqdm
 
 from backend.models.gan import RefinementGAN
 from backend.models.diffusion import DDPM
+from backend.models.quantum_layer import QuantumFeatureLayer
 from backend.utils.logging_utils import ExperimentLogger
 
 
 def train_gan(
     gan: RefinementGAN,
     real_loader: DataLoader,
-    diffusion_model: DDPM,
+    diffusion_model: Optional[DDPM],
     conditioning_layer: Optional[nn.Module] = None,
     latent_dim: int = 64,
     epochs: int = 20,
@@ -37,6 +38,11 @@ def train_gan(
     device: torch.device = torch.device("cpu"),
     logger: Optional[ExperimentLogger] = None,
     progress_callback: Optional[callable] = None,
+    input_mode: str = "diffusion",
+    learning_rate: float = 0.0002,
+    beta1: float = 0.5,
+    beta2: float = 0.999,
+    ddim_steps: int = 20,
 ) -> dict:
     """
     Train the GAN refinement network.
@@ -47,24 +53,31 @@ def train_gan(
     Path(checkpoint_dir).mkdir(parents=True, exist_ok=True)
     
     gan = gan.to(device).train()
-    diffusion_model = diffusion_model.to(device).eval()
+    if input_mode not in {"diffusion", "noise"}:
+        raise ValueError("input_mode must be 'diffusion' or 'noise'")
+    if input_mode == "diffusion" and diffusion_model is None:
+        raise ValueError("diffusion_model is required for diffusion refiner training")
+    if diffusion_model is not None:
+        diffusion_model = diffusion_model.to(device).eval()
+    quantum_conditioning = isinstance(conditioning_layer, QuantumFeatureLayer)
     if conditioning_layer is not None:
-        conditioning_layer = conditioning_layer.to(device).eval()
+        conditioning_device = torch.device("cpu") if quantum_conditioning else device
+        conditioning_layer = conditioning_layer.to(conditioning_device).float().eval()
     
     # Separate optimizers for G and D
     opt_g = torch.optim.Adam(
         gan.generator.parameters(),
-        lr=gan.lambda_adv * 0.0002,  # Scale by config
-        betas=(0.5, 0.999),
+        lr=learning_rate,
+        betas=(beta1, beta2),
     )
     opt_d = torch.optim.Adam(
         gan.discriminator.parameters(),
-        lr=0.0002,
-        betas=(0.5, 0.999),
+        lr=learning_rate,
+        betas=(beta1, beta2),
     )
     
-    scaler_g = GradScaler(enabled=mixed_precision and device.type == "cuda")
-    scaler_d = GradScaler(enabled=mixed_precision and device.type == "cuda")
+    scaler_g = GradScaler("cuda", enabled=mixed_precision and device.type == "cuda")
+    scaler_d = GradScaler("cuda", enabled=mixed_precision and device.type == "cuda")
     
     history = {
         "g_losses": [], "d_losses": [],
@@ -77,29 +90,34 @@ def train_gan(
         num_batches = 0
         
         pbar = tqdm(real_loader, desc=f"GAN Epoch {epoch+1}/{epochs}")
+        opt_g.zero_grad()
+        opt_d.zero_grad()
         
         for step, (real_images, labels) in enumerate(pbar):
             real_images = real_images.to(device)
             labels = labels.to(device)
             batch_size = real_images.shape[0]
             
-            # Generate diffusion images for this batch
+            # Generate the refiner input for the selected ablation.
             with torch.no_grad():
                 cond = None
                 if conditioning_layer is not None:
-                    z = torch.randn(batch_size, latent_dim, device=device)
-                    cond = conditioning_layer(z, labels)
+                    conditioning_device = next(conditioning_layer.parameters()).device
+                    z = torch.randn(batch_size, latent_dim, device=conditioning_device)
+                    cond = conditioning_layer(z.float(), labels.to(conditioning_device)).to(device)
                 
-                diffusion_output = diffusion_model.sample(
-                    batch_size=batch_size,
-                    cond=cond,
-                    method="ddim",
-                    ddim_steps=20,  # Fast sampling for training
-                    device=device,
-                )
+                if input_mode == "diffusion":
+                    diffusion_output = diffusion_model.sample(
+                        batch_size=batch_size,
+                        cond=cond,
+                        method="ddim",
+                        ddim_steps=ddim_steps,
+                        device=device,
+                    )
+                else:
+                    diffusion_output = torch.randn_like(real_images)
             
             # --- Train Discriminator ---
-            opt_d.zero_grad()
             with autocast(device_type=device.type, enabled=mixed_precision):
                 d_losses = gan.compute_discriminator_loss(real_images, diffusion_output)
                 d_loss = d_losses["total"] / gradient_accumulation_steps
@@ -112,7 +130,6 @@ def train_gan(
                 opt_d.zero_grad()
             
             # --- Train Generator ---
-            opt_g.zero_grad()
             with autocast(device_type=device.type, enabled=mixed_precision):
                 g_losses = gan.compute_generator_loss(diffusion_output, real_images)
                 g_loss = g_losses["total"] / gradient_accumulation_steps
@@ -132,6 +149,14 @@ def train_gan(
                 "G": f"{epoch_g_loss/num_batches:.3f}",
                 "D": f"{epoch_d_loss/num_batches:.3f}",
             })
+
+        if num_batches and num_batches % gradient_accumulation_steps:
+            scaler_d.step(opt_d)
+            scaler_d.update()
+            opt_d.zero_grad()
+            scaler_g.step(opt_g)
+            scaler_g.update()
+            opt_g.zero_grad()
         
         avg_g = epoch_g_loss / max(num_batches, 1)
         avg_d = epoch_d_loss / max(num_batches, 1)

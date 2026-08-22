@@ -16,7 +16,7 @@ from typing import Optional
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from torch.cuda.amp import GradScaler, autocast
+from torch.amp import GradScaler, autocast
 from tqdm import tqdm
 
 from backend.models.diffusion import DDPM
@@ -39,6 +39,7 @@ def train_diffusion(
     device: torch.device = torch.device("cpu"),
     logger: Optional[ExperimentLogger] = None,
     progress_callback: Optional[callable] = None,
+    resume_from: Optional[str] = None,
 ) -> dict:
     """
     Train the diffusion model.
@@ -64,8 +65,10 @@ def train_diffusion(
     Path(checkpoint_dir).mkdir(parents=True, exist_ok=True)
     
     ddpm = ddpm.to(device).train()
+    quantum_conditioning = isinstance(conditioning_layer, QuantumFeatureLayer)
     if conditioning_layer is not None:
-        conditioning_layer = conditioning_layer.to(device).train()
+        conditioning_device = torch.device("cpu") if quantum_conditioning else device
+        conditioning_layer = conditioning_layer.to(conditioning_device).float().train()
     
     # Optimizer — include conditioning layer parameters if present
     params = list(ddpm.parameters())
@@ -75,11 +78,18 @@ def train_diffusion(
     optimizer = torch.optim.AdamW(params, lr=learning_rate, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     
-    scaler = GradScaler(enabled=mixed_precision and device.type == "cuda")
+    scaler = GradScaler("cuda", enabled=mixed_precision and device.type == "cuda")
     
     history = {"epoch_losses": [], "best_loss": float("inf")}
     
-    for epoch in range(epochs):
+    start_epoch = 0
+    if resume_from:
+        resumed = load_checkpoint(
+            ddpm, resume_from, conditioning_layer, optimizer, device
+        )
+        start_epoch = resumed["epoch"] + 1
+
+    for epoch in range(start_epoch, epochs):
         epoch_loss = 0.0
         num_batches = 0
         
@@ -93,9 +103,11 @@ def train_diffusion(
             # Generate conditioning
             cond = None
             if conditioning_layer is not None:
-                z = torch.randn(images.shape[0], latent_dim, device=device)
-                with autocast(device_type=device.type, enabled=mixed_precision):
-                    cond = conditioning_layer(z, labels)
+                conditioning_device = next(conditioning_layer.parameters()).device
+                z = torch.randn(images.shape[0], latent_dim, device=conditioning_device)
+                cond_labels = labels.to(conditioning_device)
+                with autocast(device_type=conditioning_device.type, enabled=False):
+                    cond = conditioning_layer(z.float(), cond_labels).to(device)
             
             # Forward pass
             with autocast(device_type=device.type, enabled=mixed_precision):
@@ -116,6 +128,13 @@ def train_diffusion(
             epoch_loss += loss.item() * gradient_accumulation_steps
             num_batches += 1
             pbar.set_postfix({"loss": f"{epoch_loss/num_batches:.4f}"})
+
+        if num_batches and num_batches % gradient_accumulation_steps:
+            scaler.unscale_(optimizer)
+            nn.utils.clip_grad_norm_(params, max_norm=1.0)
+            scaler.step(optimizer)
+            scaler.update()
+            optimizer.zero_grad()
         
         scheduler.step()
         avg_loss = epoch_loss / max(num_batches, 1)

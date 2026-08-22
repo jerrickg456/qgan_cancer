@@ -296,7 +296,9 @@ class RefinementGAN(nn.Module):
         
         self.generator = GANRefiner(in_channels, base_channels, num_residual_blocks)
         self.discriminator = PatchGANDiscriminator(in_channels, base_channels)
-        self.perceptual_loss = PerceptualLoss()
+        # VGG16 is large and frozen; initialize it lazily only for training
+        # loss computation, never for inference or checkpoint inspection.
+        self.perceptual_loss = None
         self.content_loss = ContentPreservationLoss()
         self.gan_loss = GANLoss(loss_type)
         
@@ -329,6 +331,8 @@ class RefinementGAN(nn.Module):
         loss_adv = self.gan_loss.generator_loss(fake_pred)
         
         # Perceptual loss — compare refined vs real for texture quality
+        if self.perceptual_loss is None:
+            self.perceptual_loss = PerceptualLoss().to(refined.device).eval()
         loss_perc = self.perceptual_loss(refined, real_images)
         
         # Content preservation — refined should still resemble diffusion input

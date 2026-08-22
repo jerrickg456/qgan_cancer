@@ -14,6 +14,7 @@ from backend.models.diffusion import DDPM, LightweightUNet
 from backend.models.gan import RefinementGAN, PatchGANDiscriminator
 from backend.models.classifier import HistopathologyClassifier
 from backend.models.explainability import GradCAM
+from backend.generation.pipeline import GenerationPipeline
 
 
 @pytest.fixture
@@ -33,6 +34,10 @@ def test_quantum_feature_layer(config):
     out = ql(z, labels)
     assert out.shape == (2, config.conditioning_dim)
     assert out.dtype == torch.float32
+    out.square().mean().backward()
+    assert ql.quantum_weights.grad is not None
+    assert ql.quantum_weights.grad.norm().item() > 0
+    assert ql.output_projection[0].weight.grad.norm().item() > 0
 
 
 def test_ddpm_unet(config):
@@ -48,6 +53,19 @@ def test_ddpm_unet(config):
     c = torch.randn(2, config.conditioning_dim)
     out = unet(x, t, c)
     assert out.shape == (2, 3, config.image_size, config.image_size)
+
+
+def test_scheduler_buffers_follow_the_model(config):
+    ddpm = DDPM(
+        image_size=config.image_size,
+        channels=[16, 32, 64],
+        conditioning_dim=config.conditioning_dim,
+        num_timesteps=10,
+        use_gradient_checkpointing=False,
+    )
+    assert "scheduler.betas" in dict(ddpm.named_buffers())
+    loss = ddpm(torch.randn(1, 3, config.image_size, config.image_size))
+    assert torch.isfinite(loss)
 
 
 def test_gan_refiner(config):
@@ -77,3 +95,16 @@ def test_classifier_and_gradcam(config):
     explainer = GradCAM(clf)
     res = explainer.generate(x[0].unsqueeze(0), target_class=0)
     assert res["cam_raw"].shape == (config.image_size, config.image_size)
+
+
+def test_generation_refuses_random_initialization(config):
+    ddpm = DDPM(
+        image_size=config.image_size,
+        channels=[16, 32, 64],
+        conditioning_dim=config.conditioning_dim,
+        num_timesteps=10,
+        use_gradient_checkpointing=False,
+    )
+    pipeline = GenerationPipeline(diffusion_model=ddpm, diffusion_ready=False)
+    with pytest.raises(RuntimeError, match="trained diffusion checkpoint"):
+        pipeline.generate(use_diffusion=True, use_gan=False)

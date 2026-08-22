@@ -17,7 +17,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, ConcatDataset
-from torch.cuda.amp import GradScaler, autocast
+from torch.amp import GradScaler, autocast
 from tqdm import tqdm
 
 from backend.models.classifier import HistopathologyClassifier
@@ -51,7 +51,7 @@ def train_classifier(
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     criterion = nn.CrossEntropyLoss()
     
-    scaler = GradScaler(enabled=mixed_precision and device.type == "cuda")
+    scaler = GradScaler("cuda", enabled=mixed_precision and device.type == "cuda")
     
     history = {
         "train_losses": [], "val_losses": [],
@@ -85,6 +85,11 @@ def train_classifier(
             train_loss += loss.item() * gradient_accumulation_steps
             num_batches += 1
             pbar.set_postfix({"loss": f"{train_loss/num_batches:.4f}"})
+
+        if num_batches and num_batches % gradient_accumulation_steps:
+            scaler.step(optimizer)
+            scaler.update()
+            optimizer.zero_grad()
         
         scheduler.step()
         avg_train_loss = train_loss / max(num_batches, 1)

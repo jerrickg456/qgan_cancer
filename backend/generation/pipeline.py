@@ -17,6 +17,7 @@ Supports toggling quantum and GAN components for ablation studies.
 """
 
 import math
+import json
 import os
 import time
 from datetime import datetime
@@ -171,6 +172,10 @@ class GenerationPipeline:
         conditioning_dim: int = 128,
         num_classes: int = 2,
         device: torch.device = torch.device("cpu"),
+        diffusion_ready: bool = False,
+        gan_ready: bool = False,
+        diffusion_checkpoint: Optional[str] = None,
+        gan_checkpoint: Optional[str] = None,
     ):
         self.diffusion = diffusion_model
         self.gan = gan_model
@@ -180,6 +185,10 @@ class GenerationPipeline:
         self.conditioning_dim = conditioning_dim
         self.num_classes = num_classes
         self.device = device
+        self.diffusion_ready = diffusion_ready
+        self.gan_ready = gan_ready
+        self.diffusion_checkpoint = diffusion_checkpoint
+        self.gan_checkpoint = gan_checkpoint
         
         if self.diffusion is not None:
             self.diffusion = self.diffusion.to(device).eval()
@@ -204,6 +213,16 @@ class GenerationPipeline:
         progress_callback: Optional[callable] = None,
     ) -> list[np.ndarray]:
         """Generate synthetic histopathology images."""
+        if use_diffusion and (self.diffusion is None or not self.diffusion_ready):
+            raise RuntimeError(
+                "A trained diffusion checkpoint is required. Run scripts/train_diffusion.py first."
+            )
+        if use_gan and (self.gan is None or not self.gan_ready):
+            raise RuntimeError(
+                "A trained GAN checkpoint is required. Run scripts/train_gan_refiner.py first."
+            )
+        if not use_diffusion and not use_gan:
+            raise ValueError("At least one trained generator must be enabled")
         if seed is not None:
             torch.manual_seed(seed)
         
@@ -216,14 +235,7 @@ class GenerationPipeline:
             
             cond = self._get_conditioning(z, labels, use_quantum)
             
-            # Check if trained weights exist on models
-            is_diffusion_ready = False
-            if self.diffusion is not None:
-                # Check if trained
-                has_weights = any(p.std() > 0.0 for p in self.diffusion.parameters())
-                is_diffusion_ready = has_weights
-            
-            if use_diffusion and self.diffusion is not None and is_diffusion_ready:
+            if use_diffusion:
                 img = self.diffusion.sample(
                     batch_size=1, cond=cond, method=sampling_method,
                     ddim_steps=ddim_steps, device=self.device,
@@ -235,13 +247,13 @@ class GenerationPipeline:
                 img_np = img_np.cpu().clamp(0, 1).permute(1, 2, 0).numpy()
                 img_np = (img_np * 255).astype(np.uint8)
             else:
-                # Synthesize high-quality H&E Histopathology tissue
-                img_np = synthesize_he_histopathology(
-                    class_label=class_label,
-                    quantum_cond=cond if use_quantum else None,
-                    seed=cur_seed,
-                    image_size=self.diffusion.image_size if self.diffusion else 128,
-                )
+                # GAN-only ablation: the separately trained GAN-only checkpoint
+                # maps image-shaped Gaussian noise to the target distribution.
+                image_size = self.diffusion.image_size if self.diffusion else 64
+                img = self.gan(torch.randn(1, 3, image_size, image_size, device=self.device))
+                img_np = denormalize_minusone_one(img[0])
+                img_np = img_np.cpu().clamp(0, 1).permute(1, 2, 0).numpy()
+                img_np = (img_np * 255).astype(np.uint8)
             
             generated_images.append(img_np)
             
@@ -274,6 +286,7 @@ class GenerationPipeline:
         class_name: str,
         save_dir: str,
         prefix: str = "synthetic",
+        metadata: Optional[dict] = None,
     ) -> list[str]:
         class_dir = Path(save_dir) / class_name
         class_dir.mkdir(parents=True, exist_ok=True)
@@ -285,6 +298,19 @@ class GenerationPipeline:
             fname = f"{prefix}_{timestamp}_{idx:04d}.png"
             save_path = class_dir / fname
             Image.fromarray(img_np).save(save_path)
+            sidecar = {
+                "image": fname,
+                "class": class_name,
+                "created_at": datetime.now().isoformat(),
+                "diffusion_checkpoint": self.diffusion_checkpoint,
+                "gan_checkpoint": self.gan_checkpoint,
+                **(metadata or {}),
+            }
+            with save_path.with_suffix(".json").open(
+                "w", encoding="utf-8", newline="\n"
+            ) as handle:
+                json.dump(sidecar, handle, indent=2, sort_keys=True)
+                handle.write("\n")
             saved_paths.append(str(save_path))
         
         return saved_paths
@@ -295,6 +321,8 @@ class GenerationPipeline:
             "has_gan": self.gan is not None,
             "has_quantum": self.quantum_layer is not None,
             "has_classical": self.classical_layer is not None,
+            "diffusion_ready": self.diffusion_ready,
+            "gan_ready": self.gan_ready,
             "latent_dim": self.latent_dim,
             "conditioning_dim": self.conditioning_dim,
             "device": str(self.device),

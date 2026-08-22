@@ -1,6 +1,6 @@
 """System / health API endpoints."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from backend.config import get_config
 
 router = APIRouter()
@@ -52,3 +52,19 @@ async def get_all_results():
                 results.append(json.load(fh))
     
     return {"results": results}
+
+
+@router.get("/evaluation")
+async def get_evaluation_report():
+    """Return the consolidated measured evaluation report when present."""
+    import json
+    from pathlib import Path
+
+    config = get_config()
+    report_path = Path(config.results_dir) / "evaluation_report.json"
+    if not report_path.is_file():
+        raise HTTPException(
+            404, "Evaluation report not found. Generate A/B/C batches and run scripts/evaluate.py."
+        )
+    with report_path.open("r", encoding="utf-8") as handle:
+        return json.load(handle)

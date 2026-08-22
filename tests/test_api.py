@@ -39,3 +39,17 @@ def test_experiments_endpoint():
     data = response.json()
     assert "ablation_table" in data
     assert "classifier_comparison" in data
+
+
+def test_generation_requires_a_trained_checkpoint():
+    response = client.post("/api/generate", json={
+        "class_label": 0,
+        "num_images": 1,
+        "use_quantum": False,
+        "use_diffusion": True,
+        "use_gan": False,
+        "sampling_method": "ddim",
+        "seed": 42,
+    })
+    assert response.status_code == 409
+    assert "checkpoint" in response.json()["detail"].lower()

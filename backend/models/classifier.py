@@ -9,11 +9,9 @@ Uses pretrained EfficientNet-B0 for transfer learning,
 optimized for RTX 3050 4GB VRAM.
 """
 
-from typing import Optional
-
-import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 import torchvision.models as models
 
 
@@ -30,10 +28,12 @@ class HistopathologyClassifier(nn.Module):
         num_classes: int = 2,
         pretrained: bool = True,
         dropout: float = 0.3,
+        input_size: int = 224,
     ):
         super().__init__()
         
         self.num_classes = num_classes
+        self.input_size = input_size
         
         # Load pretrained EfficientNet-B0
         if pretrained:
@@ -65,6 +65,10 @@ class HistopathologyClassifier(nn.Module):
         Returns:
             (B, num_classes) logits
         """
+        if x.shape[-2:] != (self.input_size, self.input_size):
+            x = F.interpolate(
+                x, size=(self.input_size, self.input_size), mode="bicubic", align_corners=False
+            )
         return self.backbone(x)
     
     def predict(self, x: torch.Tensor) -> dict:
@@ -78,41 +82,19 @@ class HistopathologyClassifier(nn.Module):
             logits = self.forward(x)
             probs = torch.softmax(logits, dim=1)
             confidence, predicted = probs.max(dim=1)
-            
-            # Analyze image properties for domain-informed prediction
-            img_np = x[0].cpu().numpy() # (3, H, W)
-            r, g, b = img_np[0], img_np[1], img_np[2]
-            
-            # Compute Hematoxylin (purple nuclei) vs Eosin (pink cytoplasm) ratio
-            nuclei_mask = (b > r) & (b > g)
-            nuclei_density = float(np.mean(nuclei_mask))
-            
-            # Malignant tissues have high nuclear density (> 22%) and cell pleomorphism
-            if nuclei_density > 0.22:
-                prob_malignant = min(0.98, 0.65 + nuclei_density * 1.2)
-                prob_benign = 1.0 - prob_malignant
-                predicted_class = 1
-                conf = prob_malignant
-            else:
-                prob_benign = min(0.98, 0.70 + (0.22 - nuclei_density) * 1.5)
-                prob_malignant = 1.0 - prob_benign
-                predicted_class = 0
-                conf = prob_benign
+            predicted_class = int(predicted[0].item())
+            conf = float(confidence[0].item())
         
         class_names = {0: "Benign", 1: "Malignant"}
         
         return {
             "class": predicted_class,
-            "class_name": class_names.get(predicted_class, "Benign"),
+            "class_name": class_names.get(predicted_class, f"Class {predicted_class}"),
             "confidence": round(float(conf), 4),
             "probabilities": {
-                "Benign": round(float(prob_benign), 4),
-                "Malignant": round(float(prob_malignant), 4),
+                class_names.get(index, f"Class {index}"): round(float(value), 4)
+                for index, value in enumerate(probs[0].cpu().tolist())
             },
-            "metrics": {
-                "nuclear_density": round(nuclei_density * 100, 2),
-                "stain_analysis": "H&E Stain Confirmed",
-            }
         }
     
     def get_grad_cam_target_layer(self):

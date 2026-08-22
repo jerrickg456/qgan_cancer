@@ -1,0 +1,13 @@
+[project]
+name = "qdiff-gan"
+version = "0.2.0"
+description = "Quantum-conditioned diffusion-GAN research pipeline for BreakHis"
+requires-python = ">=3.11,<3.12"
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

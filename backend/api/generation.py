@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 from PIL import Image
 
@@ -78,6 +78,8 @@ def _get_or_build_models(config):
             num_qubits=config.num_qubits,
             num_layers=config.quantum_layers,
             conditioning_dim=config.conditioning_dim,
+            backend=config.quantum_backend,
+            diff_method=config.quantum_diff_method,
         )
     
     if "classical" not in _model_cache:
@@ -93,6 +95,7 @@ def _get_or_build_models(config):
     # Try to load checkpoints
     for name, ckpt_subdir in [("diffusion", "diffusion"), ("gan", "gan")]:
         ckpt_path = Path(config.checkpoint_dir) / ckpt_subdir / "latest.pt"
+        _model_cache[f"{name}_checkpoint"] = str(ckpt_path)
         if ckpt_path.exists() and not _model_cache.get(f"{name}_loaded"):
             try:
                 ckpt = torch.load(ckpt_path, map_location=config.device, weights_only=False)
@@ -101,8 +104,8 @@ def _get_or_build_models(config):
                 else:
                     _model_cache[name].load_state_dict(ckpt.get("model_state_dict", {}))
                 _model_cache[f"{name}_loaded"] = True
-            except Exception:
-                pass
+            except Exception as error:
+                _model_cache[f"{name}_error"] = str(error)
     
     return _model_cache
 
@@ -115,6 +118,41 @@ async def generate_images(request: GenerateRequest):
     
     config = get_config()
     models = _get_or_build_models(config)
+    from backend.models.factory import load_diffusion_checkpoint, load_gan_checkpoint
+
+    class_name = "benign" if request.class_label == 0 else "malignant"
+    conditioning_mode = "quantum" if request.use_quantum else "classical"
+    conditioner = models[conditioning_mode]
+    if request.use_diffusion:
+        diffusion_path = (
+            Path(config.checkpoint_dir)
+            / "diffusion"
+            / conditioning_mode
+            / "latest.pt"
+        )
+        try:
+            load_diffusion_checkpoint(
+                models["diffusion"], conditioner, diffusion_path, config.device
+            )
+            models["diffusion_loaded"] = True
+            models["diffusion_checkpoint"] = str(diffusion_path)
+        except (FileNotFoundError, KeyError, RuntimeError) as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+    if request.use_gan:
+        gan_mode = conditioning_mode if request.use_diffusion else "gan_only"
+        gan_path = (
+            Path(config.checkpoint_dir)
+            / "gan"
+            / gan_mode
+            / class_name
+            / "latest.pt"
+        )
+        try:
+            load_gan_checkpoint(models["gan"], gan_path, config.device)
+            models["gan_loaded"] = True
+            models["gan_checkpoint"] = str(gan_path)
+        except (FileNotFoundError, KeyError, RuntimeError) as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
     
     pipeline = GenerationPipeline(
         diffusion_model=models.get("diffusion") if request.use_diffusion else None,
@@ -124,22 +162,37 @@ async def generate_images(request: GenerateRequest):
         latent_dim=config.latent_dim,
         conditioning_dim=config.conditioning_dim,
         device=config.device,
+        diffusion_ready=bool(models.get("diffusion_loaded")),
+        gan_ready=bool(models.get("gan_loaded")),
+        diffusion_checkpoint=models.get("diffusion_checkpoint"),
+        gan_checkpoint=models.get("gan_checkpoint"),
     )
-    
-    images = pipeline.generate(
-        num_images=min(request.num_images, 16),  # Cap at 16
-        class_label=request.class_label,
-        use_quantum=request.use_quantum,
-        use_diffusion=request.use_diffusion,
-        use_gan=request.use_gan,
-        sampling_method=request.sampling_method,
-        seed=request.seed,
-    )
+    try:
+        images = pipeline.generate(
+            num_images=min(request.num_images, 16),
+            class_label=request.class_label,
+            use_quantum=request.use_quantum,
+            use_diffusion=request.use_diffusion,
+            use_gan=request.use_gan,
+            sampling_method=request.sampling_method,
+            ddim_steps=config.ddim_steps,
+            seed=request.seed,
+        )
+    except (RuntimeError, ValueError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     
     # Save and encode
-    class_name = "benign" if request.class_label == 0 else "malignant"
     saved_paths = pipeline.save_generated_images(
-        images, class_name, config.generation_save_dir
+        images,
+        class_name,
+        config.generation_save_dir,
+        metadata={
+            "quantum": request.use_quantum,
+            "diffusion": request.use_diffusion,
+            "gan": request.use_gan,
+            "sampling_method": request.sampling_method,
+            "seed": request.seed,
+        },
     )
     
     # Encode as base64 for frontend
@@ -170,8 +223,8 @@ def _run_diffusion_training(config, request):
     """Background task for diffusion training."""
     import torch
     from torch.utils.data import DataLoader
-    from backend.data.dataset_loader import scan_breakhis, patient_level_split, HistopathologyDataset
-    from backend.data.demo_dataset import create_demo_dataset, is_demo_mode
+    from backend.data.dataset_loader import HistopathologyDataset
+    from backend.data.dataset_manager import build_breakhis_manifest, assert_train_only
     from backend.data.preprocessing import get_generation_transforms
     from backend.training.train_diffusion import train_diffusion
     
@@ -180,14 +233,16 @@ def _run_diffusion_training(config, request):
     try:
         models = _get_or_build_models(config)
         
-        # Load data
-        if is_demo_mode(config.breakhis_root):
-            demo_dir = str(PROJECT_ROOT / "data" / "demo")
-            records = create_demo_dataset(demo_dir)
-        else:
-            records = scan_breakhis(config.breakhis_root, config.magnification)
-        
-        train_rec, _, _ = patient_level_split(records)
+        records, _ = build_breakhis_manifest(
+            config.breakhis_root,
+            config.magnification,
+            config.train_ratio,
+            config.val_ratio,
+            config.test_ratio,
+            config.split_seed,
+        )
+        train_rec = [record for record in records if record["split"] == "train"]
+        assert_train_only(train_rec)
         
         # Create dataset with generation transforms ([-1, 1] range)
         gen_transform = get_generation_transforms(config.image_size)
@@ -217,7 +272,11 @@ def _run_diffusion_training(config, request):
             learning_rate=request.learning_rate,
             gradient_accumulation_steps=config.diffusion_grad_accum,
             mixed_precision=config.mixed_precision,
-            checkpoint_dir=str(Path(config.checkpoint_dir) / "diffusion"),
+            checkpoint_dir=str(
+                Path(config.checkpoint_dir)
+                / "diffusion"
+                / ("quantum" if request.use_quantum else "classical")
+            ),
             device=config.device,
             progress_callback=progress_cb,
         )
@@ -242,12 +301,10 @@ async def start_diffusion_training(request: TrainDiffusionRequest, background_ta
 @router.post("/train/gan")
 async def start_gan_training(request: TrainGANRequest, background_tasks: BackgroundTasks):
     """Start GAN training (background task)."""
-    if training_status["gan"]["running"]:
-        return {"status": "already_running", "message": "GAN training is already in progress."}
-    
-    config = get_config()
-    # Similar background task structure as diffusion
-    training_status["gan"]["running"] = True
-    training_status["gan"]["progress"] = 0
-    
-    return {"status": "started", "message": "GAN training started in background."}
+    raise HTTPException(
+        status_code=501,
+        detail=(
+            "Use scripts/train_gan_refiner.py with --mode and --class-name; "
+            "the API does not launch ambiguous GAN ablations."
+        ),
+    )

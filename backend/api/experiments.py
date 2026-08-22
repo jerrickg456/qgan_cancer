@@ -1,6 +1,6 @@
 """Experiments API endpoints."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from backend.config import get_config, PROJECT_ROOT
 from backend.experiments.experiment_manager import (
     ExperimentManager, ABLATION_CONFIGS, CLASSIFIER_EXPERIMENTS,
@@ -16,6 +16,15 @@ def _get_manager():
     if _manager is None:
         _manager = ExperimentManager(str(PROJECT_ROOT / "experiments"))
     return _manager
+
+
+@router.post("/experiments/run")
+async def run_experiment_from_api():
+    """Keep long, mode-specific experiments explicit and terminal-driven."""
+    raise HTTPException(
+        501,
+        "Use python scripts/run_experiment.py <name>; inspect with --dry-run first.",
+    )
 
 
 @router.get("/experiments")

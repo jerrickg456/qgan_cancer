@@ -39,6 +39,7 @@ class QuantumCircuit:
         num_qubits: int = 4,
         num_layers: int = 2,
         backend: str = "default.qubit",
+        diff_method: str = "backprop",
     ):
         self.num_qubits = num_qubits
         self.num_layers = num_layers
@@ -51,7 +52,7 @@ class QuantumCircuit:
             self._circuit,
             self.dev,
             interface="torch",
-            diff_method="backprop",
+            diff_method=diff_method,
         )
         
         # Track gate info for visualization
@@ -196,6 +197,7 @@ class QuantumFeatureLayer(nn.Module):
         num_layers: int = 2,
         conditioning_dim: int = 128,
         backend: str = "default.qubit",
+        diff_method: str = "backprop",
     ):
         super().__init__()
         
@@ -215,7 +217,7 @@ class QuantumFeatureLayer(nn.Module):
         )
         
         # Quantum circuit
-        self.qc = QuantumCircuit(num_qubits, num_layers, backend)
+        self.qc = QuantumCircuit(num_qubits, num_layers, backend, diff_method)
         
         # Trainable quantum weights: (num_layers, num_qubits, 2) for Rz and Ry
         self.quantum_weights = nn.Parameter(
@@ -229,6 +231,7 @@ class QuantumFeatureLayer(nn.Module):
             nn.Linear(64, conditioning_dim),
         )
     
+    @torch.autocast(device_type="cuda", enabled=False)
     def forward(
         self,
         z: torch.Tensor,
@@ -244,10 +247,12 @@ class QuantumFeatureLayer(nn.Module):
         Returns:
             (batch, conditioning_dim) — quantum-enhanced conditioning vector
         """
+        z = z.float()
+        class_labels = class_labels.long()
         batch_size = z.shape[0]
         
         # Class embedding
-        class_emb = self.class_embedding(class_labels)  # (batch, class_emb_dim)
+        class_emb = self.class_embedding(class_labels).float()  # (batch, class_emb_dim)
         
         # Concatenate and project
         combined = torch.cat([z, class_emb], dim=1)  # (batch, latent_dim + class_emb_dim)

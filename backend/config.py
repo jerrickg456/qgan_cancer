@@ -123,6 +123,7 @@ class Config:
         # Classifier
         cls = self._cfg.get("classifier", {})
         self.classifier_model = cls.get("model", "efficientnet_b0")
+        self.classifier_active_regime = cls.get("active_regime", "C1")
         self.classifier_pretrained = cls.get("pretrained", True)
         self.num_classes = cls.get("num_classes", 2)
         self.classifier_lr = cls.get("learning_rate", 0.0001)
@@ -138,6 +139,8 @@ class Config:
         ev = self._cfg.get("evaluation", {})
         self.fid_batch_size = ev.get("fid_batch_size", 16)
         self.kid_subset_size = ev.get("kid_subset_size", 100)
+        self.minimum_recommended_samples = ev.get("minimum_recommended_samples", 2000)
+        self.memorization_threshold = ev.get("memorization_threshold", 0.05)
         rt = ev.get("realism_test", {})
         self.realism_test_enabled = rt.get("enabled", True)
         self.realism_test_epochs = rt.get("epochs", 10)

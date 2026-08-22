@@ -153,6 +153,23 @@ class UpBlock(nn.Module):
         return self.res(x, t_emb, cond)
 
 
+class SelfAttention2d(nn.Module):
+    """Memory-conscious self-attention used only at the 8×8 bottleneck."""
+
+    def __init__(self, channels: int, num_heads: int = 4):
+        super().__init__()
+        self.norm = nn.GroupNorm(min(8, channels), channels)
+        self.attention = nn.MultiheadAttention(
+            embed_dim=channels, num_heads=num_heads, batch_first=True
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        batch, channels, height, width = x.shape
+        sequence = self.norm(x).flatten(2).transpose(1, 2)
+        attended, _ = self.attention(sequence, sequence, sequence, need_weights=False)
+        return x + attended.transpose(1, 2).reshape(batch, channels, height, width)
+
+
 # --- UNet ---
 
 class LightweightUNet(nn.Module):
@@ -198,6 +215,7 @@ class LightweightUNet(nn.Module):
         
         # Bottleneck
         self.mid = ResBlock(channels[-1], channels[-1], time_dim, conditioning_dim)
+        self.mid_attention = SelfAttention2d(channels[-1])
         
         # Decoder (upsampling)
         self.up_blocks = nn.ModuleList()
@@ -242,6 +260,7 @@ class LightweightUNet(nn.Module):
         
         # Bottleneck
         h = self.mid(h, t_emb, cond)
+        h = self.mid_attention(h)
         
         # Decoder
         for up, skip in zip(self.up_blocks, reversed(skips)):
@@ -255,7 +274,7 @@ class LightweightUNet(nn.Module):
 
 # --- Diffusion Scheduler ---
 
-class DiffusionScheduler:
+class DiffusionScheduler(nn.Module):
     """
     DDPM/DDIM noise scheduler.
     
@@ -270,33 +289,40 @@ class DiffusionScheduler:
         schedule: str = "linear",
         device: torch.device = torch.device("cpu"),
     ):
+        super().__init__()
         self.num_timesteps = num_timesteps
         self.device = device
         
         # Beta schedule
         if schedule == "linear":
-            self.betas = torch.linspace(beta_start, beta_end, num_timesteps, device=device)
+            betas = torch.linspace(beta_start, beta_end, num_timesteps, device=device)
         elif schedule == "cosine":
             steps = torch.linspace(0, num_timesteps, num_timesteps + 1, device=device)
             alpha_bar = torch.cos((steps / num_timesteps + 0.008) / 1.008 * math.pi / 2) ** 2
             alpha_bar = alpha_bar / alpha_bar[0]
             betas = 1 - alpha_bar[1:] / alpha_bar[:-1]
-            self.betas = betas.clamp(max=0.999)
+            betas = betas.clamp(max=0.999)
         else:
             raise ValueError(f"Unknown schedule: {schedule}")
         
-        self.alphas = 1.0 - self.betas
-        self.alpha_cumprod = torch.cumprod(self.alphas, dim=0)
-        self.alpha_cumprod_prev = F.pad(self.alpha_cumprod[:-1], (1, 0), value=1.0)
+        self.register_buffer("betas", betas)
+        self.register_buffer("alphas", 1.0 - betas)
+        self.register_buffer("alpha_cumprod", torch.cumprod(self.alphas, dim=0))
+        self.register_buffer(
+            "alpha_cumprod_prev", F.pad(self.alpha_cumprod[:-1], (1, 0), value=1.0)
+        )
         
         # Precompute useful quantities
-        self.sqrt_alpha_cumprod = torch.sqrt(self.alpha_cumprod)
-        self.sqrt_one_minus_alpha_cumprod = torch.sqrt(1.0 - self.alpha_cumprod)
-        self.sqrt_recip_alpha = torch.sqrt(1.0 / self.alphas)
+        self.register_buffer("sqrt_alpha_cumprod", torch.sqrt(self.alpha_cumprod))
+        self.register_buffer(
+            "sqrt_one_minus_alpha_cumprod", torch.sqrt(1.0 - self.alpha_cumprod)
+        )
+        self.register_buffer("sqrt_recip_alpha", torch.sqrt(1.0 / self.alphas))
         
         # Posterior variance for DDPM sampling
-        self.posterior_variance = (
-            self.betas * (1.0 - self.alpha_cumprod_prev) / (1.0 - self.alpha_cumprod)
+        self.register_buffer(
+            "posterior_variance",
+            self.betas * (1.0 - self.alpha_cumprod_prev) / (1.0 - self.alpha_cumprod),
         )
     
     def add_noise(
@@ -351,7 +377,11 @@ class DiffusionScheduler:
     ) -> torch.Tensor:
         """Single DDIM step for faster sampling."""
         alpha_t = self.alpha_cumprod[t]
-        alpha_prev = self.alpha_cumprod[t_prev] if t_prev >= 0 else torch.tensor(1.0)
+        alpha_prev = (
+            self.alpha_cumprod[t_prev]
+            if t_prev >= 0
+            else torch.ones((), device=x_t.device, dtype=x_t.dtype)
+        )
         
         # Predicted x_0
         pred_x0 = (x_t - torch.sqrt(1 - alpha_t) * model_output) / torch.sqrt(alpha_t)
@@ -474,6 +504,8 @@ class DDPM(nn.Module):
         
         elif method == "ddim":
             # DDIM uses fewer steps
+            if ddim_steps < 1 or ddim_steps > self.num_timesteps:
+                raise ValueError("ddim_steps must be between 1 and num_timesteps")
             step_size = max(1, self.num_timesteps // ddim_steps)
             timesteps = list(range(0, self.num_timesteps, step_size))[::-1]
             
@@ -483,6 +515,8 @@ class DDPM(nn.Module):
                 
                 t_prev = timesteps[i + 1] if i + 1 < len(timesteps) else -1
                 x = self.scheduler.ddim_step(predicted_noise, t, t_prev, x)
+        else:
+            raise ValueError(f"Unknown sampling method: {method}")
         
         return x.clamp(-1, 1)
     

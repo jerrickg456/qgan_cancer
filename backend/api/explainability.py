@@ -6,7 +6,7 @@ from typing import Optional
 
 import numpy as np
 import torch
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, UploadFile, HTTPException
 from PIL import Image
 
 from backend.config import get_config
@@ -38,15 +38,26 @@ async def explain_prediction(file: UploadFile = File(...)):
     model = HistopathologyClassifier(
         num_classes=config.num_classes,
         pretrained=config.classifier_pretrained,
+        input_size=config.classifier_image_size,
     )
     
-    ckpt_path = Path(config.checkpoint_dir) / "classifier" / "best.pt"
+    ckpt_path = (
+        Path(config.checkpoint_dir)
+        / "classifier"
+        / config.classifier_active_regime
+        / "best.pt"
+    )
     is_trained = False
     if ckpt_path.exists():
         ckpt = torch.load(ckpt_path, map_location=config.device, weights_only=False)
         model.load_state_dict(ckpt["model_state_dict"])
         is_trained = True
     
+    if not is_trained:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Classifier checkpoint not found: {ckpt_path}. Train a classifier first.",
+        )
     model = model.to(config.device).eval()
     
     # Generate Grad-CAM
@@ -65,11 +76,5 @@ async def explain_prediction(file: UploadFile = File(...)):
         buffer = io.BytesIO()
         pil_img.save(buffer, format="PNG")
         response[key] = f"data:image/png;base64,{base64.b64encode(buffer.getvalue()).decode()}"
-    
-    if not is_trained:
-        response["warning"] = (
-            "Classifier not trained. Grad-CAM shows activations from an "
-            "untrained model and is not meaningful."
-        )
     
     return response

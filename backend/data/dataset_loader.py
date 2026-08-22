@@ -36,7 +36,6 @@ from typing import Optional
 
 import numpy as np
 from PIL import Image
-from sklearn.model_selection import GroupShuffleSplit
 from torch.utils.data import Dataset
 
 from backend.data.preprocessing import get_train_transforms, get_eval_transforms
@@ -228,47 +227,18 @@ def patient_level_split(
     
     All images from the same patient go into the same split.
     """
-    assert abs(train_ratio + val_ratio + test_ratio - 1.0) < 1e-6
-    
-    # Group by patient
-    patient_records = defaultdict(list)
-    for r in records:
-        patient_records[r["patient_id"]].append(r)
-    
-    patients = list(patient_records.keys())
-    labels_per_patient = []
-    for p in patients:
-        # Use majority label for stratification hint
-        lbls = [r["label"] for r in patient_records[p]]
-        labels_per_patient.append(max(set(lbls), key=lbls.count))
-    
-    # First split: train vs (val+test)
-    gss1 = GroupShuffleSplit(n_splits=1, test_size=val_ratio + test_ratio, random_state=seed)
-    indices = list(range(len(patients)))
-    groups = np.array(patients)
-    
-    train_idx, valtest_idx = next(gss1.split(indices, labels_per_patient, groups=groups))
-    
-    # Second split: val vs test
-    valtest_patients = [patients[i] for i in valtest_idx]
-    valtest_labels = [labels_per_patient[i] for i in valtest_idx]
-    valtest_groups = np.array(valtest_patients)
-    
-    relative_test = test_ratio / (val_ratio + test_ratio)
-    gss2 = GroupShuffleSplit(n_splits=1, test_size=relative_test, random_state=seed)
-    vi2 = list(range(len(valtest_patients)))
-    
-    val_sub_idx, test_sub_idx = next(gss2.split(vi2, valtest_labels, groups=valtest_groups))
-    
-    train_patients = set(patients[i] for i in train_idx)
-    val_patients = set(valtest_patients[i] for i in val_sub_idx)
-    test_patients = set(valtest_patients[i] for i in test_sub_idx)
-    
-    train_records = [r for r in records if r["patient_id"] in train_patients]
-    val_records = [r for r in records if r["patient_id"] in val_patients]
-    test_records = [r for r in records if r["patient_id"] in test_patients]
-    
-    return train_records, val_records, test_records
+    # Kept for API compatibility; the canonical implementation is stratified
+    # and attaches split provenance to every record.
+    from backend.data.dataset_manager import stratified_patient_split
+
+    split_records = stratified_patient_split(
+        records, train_ratio, val_ratio, test_ratio, seed
+    )
+    return (
+        split_records["train"],
+        split_records["val"],
+        split_records["test"],
+    )
 
 
 def random_split(
