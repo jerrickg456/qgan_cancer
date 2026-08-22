@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Sparkles, Download, Atom, Loader2, AlertTriangle, Zap, ArrowRight } from 'lucide-react';
+import { Sparkles, Download, Loader2, AlertTriangle, Zap, ArrowRight } from 'lucide-react';
 import { generateImages, trainDiffusion } from '../services/api';
 
 function DiffusionProcessDiagram() {
@@ -15,7 +15,7 @@ function DiffusionProcessDiagram() {
           { label: 'Quantum PQC', color: '#8b5cf6', sub: 'PennyLane circuit' },
           { label: 'DDPM Denoise', color: '#3b82f6', sub: 'T timesteps' },
           { label: 'GAN Refine', color: '#10b981', sub: 'ResNet refiner' },
-          { label: 'Synthetic Image', color: '#f59e0b', sub: '128×128 output' },
+          { label: 'Synthetic Image', color: '#b66b09', sub: '64 × 64 output' },
         ].map((step, i) => (
           <div key={i} className="flex items-center gap-3">
             <div className="flex flex-col items-center gap-1 animate-fade-in" style={{ animationDelay: `${i * 150}ms` }}>
@@ -44,14 +44,6 @@ function DiffusionProcessDiagram() {
       </div>
     </div>
   );
-}
-
-function isNoiseImage(base64Data) {
-  // Simple heuristic: check if image data is very small (noise is incompressible)
-  // A real image at 128x128 as PNG base64 is typically 20-100KB
-  // Pure noise PNG would be much larger relative to meaningful content
-  // We can't easily check pixel stats from base64, so we check if models are trained
-  return false; // Let the backend tell us
 }
 
 export default function GeneratePage() {
@@ -158,10 +150,10 @@ export default function GeneratePage() {
                 { label: 'Diffusion (DDPM)', state: useDiffusion, setter: setUseDiffusion, color: '#3b82f6' },
                 { label: 'GAN Refinement', state: useGan, setter: setUseGan, color: '#06b6d4' },
               ].map(({ label, state, setter, color }) => (
-                <label key={label} className="flex items-center justify-between cursor-pointer p-2 rounded-lg hover:bg-white/5">
+                <label key={label} className="flex items-center justify-between cursor-pointer p-2 rounded-lg hover:bg-navy-900">
                   <span className="text-sm text-text-secondary">{label}</span>
                   <div className="w-10 h-5 rounded-full transition-all relative cursor-pointer"
-                    style={{ background: state ? `${color}40` : '#1a1f4a' }}
+                    style={{ background: state ? `${color}40` : '#d7dde5' }}
                     onClick={() => setter(!state)}>
                     <div className="w-4 h-4 rounded-full absolute top-0.5 transition-all"
                       style={{

@@ -22,13 +22,18 @@ export const scanDataset = () => api.post('/dataset/analyze', {
 }).then(response => ({
   ...response,
   data: {
-    ...response.data.total_statistics,
+    total_images: response.data.total_statistics?.images || 0,
+    num_patients: response.data.total_statistics?.patients || 0,
+    class_distribution: response.data.total_statistics?.classes || {},
+    magnifications: response.data.total_statistics?.magnifications || {},
     splits: {
       train: response.data.train,
       val: response.data.val,
       test: response.data.test,
     },
-    is_demo: false,
+    sample_images: response.data.sample_images || [],
+    patient_leakage: false,
+    is_demo: response.data.is_demo,
     magnification: 'all',
   },
 }));

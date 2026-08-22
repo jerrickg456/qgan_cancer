@@ -1,8 +1,8 @@
-import { BrowserRouter as Router, Routes, Route, NavLink } from 'react-router-dom';
+import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { useState } from 'react';
 import {
-  LayoutDashboard, Database, Sparkles, Search, Brain,
-  BarChart3, FlaskConical, Atom, Menu, X, Activity
+  Activity, Atom, BarChart3, Brain, ChevronLeft, ChevronRight, Database,
+  FlaskConical, LayoutDashboard, Menu, Microscope, Search, Sparkles, X,
 } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import DatasetPage from './pages/DatasetPage';
@@ -13,77 +13,126 @@ import EvaluationPage from './pages/EvaluationPage';
 import ExperimentsPage from './pages/ExperimentsPage';
 import QuantumCircuitPage from './pages/QuantumCircuitPage';
 
-const NAV_ITEMS = [
-  { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
-  { path: '/dataset', icon: Database, label: 'Dataset' },
-  { path: '/generate', icon: Sparkles, label: 'Generate' },
-  { path: '/classify', icon: Search, label: 'Classification' },
-  { path: '/explain', icon: Brain, label: 'Explainability' },
-  { path: '/evaluation', icon: BarChart3, label: 'Evaluation' },
-  { path: '/experiments', icon: FlaskConical, label: 'Experiments' },
-  { path: '/quantum', icon: Atom, label: 'Quantum Circuit' },
+const NAV_GROUPS = [
+  {
+    label: 'Workspace',
+    items: [
+      { path: '/', icon: LayoutDashboard, label: 'Overview', description: 'System and pipeline' },
+      { path: '/dataset', icon: Database, label: 'Dataset', description: 'BreakHis analysis' },
+    ],
+  },
+  {
+    label: 'Model workflow',
+    items: [
+      { path: '/quantum', icon: Atom, label: 'Quantum circuit', description: 'PQC conditioning' },
+      { path: '/generate', icon: Sparkles, label: 'Generation', description: 'Diffusion + GAN' },
+      { path: '/classify', icon: Search, label: 'Classification', description: 'EfficientNet-B0' },
+      { path: '/explain', icon: Brain, label: 'Explainability', description: 'Grad-CAM review' },
+    ],
+  },
+  {
+    label: 'Validation',
+    items: [
+      { path: '/evaluation', icon: BarChart3, label: 'Evaluation', description: 'Quality metrics' },
+      { path: '/experiments', icon: FlaskConical, label: 'Experiments', description: 'Ablation studies' },
+    ],
+  },
 ];
 
-function Sidebar({ collapsed, setCollapsed }) {
+const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
+
+function BrandMark() {
   return (
-    <aside className={`fixed left-0 top-0 h-full z-40 transition-all duration-300 ${collapsed ? 'w-[68px]' : 'w-60'}`}
-      style={{ background: 'linear-gradient(180deg, #0a0e27 0%, #111638 100%)', borderRight: '1px solid rgba(59,130,246,0.1)' }}>
-      
-      {/* Header */}
-      <div className="flex items-center h-16 px-4 gap-3">
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
-          style={{ background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)' }}>
-          <Atom size={18} className="text-white" />
-        </div>
-        {!collapsed && (
-          <div className="overflow-hidden">
-            <h1 className="text-sm font-bold text-white truncate leading-tight">Quantum DGAN</h1>
-            <p className="text-[10px] text-slate-400 truncate">Histopathology Research</p>
-          </div>
-        )}
-        <button onClick={() => setCollapsed(!collapsed)} className="ml-auto text-slate-400 hover:text-white p-1">
-          {collapsed ? <Menu size={16} /> : <X size={16} />}
-        </button>
-      </div>
-
-      {/* Navigation */}
-      <nav className="mt-4 px-2 space-y-1">
-        {NAV_ITEMS.map(({ path, icon: Icon, label }) => (
-          <NavLink key={path} to={path} end={path === '/'}
-            className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-200 group
-              ${isActive
-                ? 'bg-accent-blue/10 text-accent-blue-light font-medium'
-                : 'text-text-secondary hover:text-white hover:bg-white/5'}`
-            }>
-            <Icon size={18} className="flex-shrink-0" />
-            {!collapsed && <span className="truncate">{label}</span>}
-          </NavLink>
-        ))}
-      </nav>
-
-      {/* Footer */}
-      {!collapsed && (
-        <div className="absolute bottom-4 left-4 right-4">
-          <div className="glass-card p-3 text-center">
-            <p className="text-[10px] text-text-muted">Simulated Quantum Circuits</p>
-            <p className="text-[10px] text-accent-purple-light">No quantum advantage claimed</p>
-          </div>
-        </div>
-      )}
-    </aside>
+    <div className="brand-mark" aria-hidden="true">
+      <Microscope size={18} strokeWidth={1.8} />
+    </div>
   );
 }
 
-export default function App() {
+function Sidebar({ collapsed, mobileOpen, onCollapse, onMobileClose }) {
+  return (
+    <>
+      {mobileOpen && (
+        <button aria-label="Close navigation" className="fixed inset-0 z-40 bg-slate-950/20 backdrop-blur-[1px] lg:hidden" onClick={onMobileClose} />
+      )}
+
+      <aside className={`app-sidebar fixed inset-y-0 left-0 z-50 flex flex-col transition-all duration-200
+        ${collapsed ? 'lg:w-20' : 'lg:w-72'}
+        ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+        <div className={`flex h-[76px] items-center border-b border-border ${collapsed ? 'lg:justify-center lg:px-3' : 'px-5'}`}>
+          <BrandMark />
+          <div className={`ml-3 min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
+            <p className="truncate text-[15px] font-semibold tracking-[-0.02em] text-text-primary">QDiff-GAN</p>
+            <p className="truncate text-[11px] text-text-muted">Histopathology research suite</p>
+          </div>
+          <button className="icon-button ml-auto lg:hidden" onClick={onMobileClose} aria-label="Close menu"><X size={18} /></button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-5">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label} className="mb-6 last:mb-0">
+              <p className={`mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.13em] text-text-muted ${collapsed ? 'lg:hidden' : ''}`}>{group.label}</p>
+              <div className="space-y-1">
+                {group.items.map(({ path, icon: Icon, label, description }) => (
+                  <NavLink
+                    key={path}
+                    to={path}
+                    end={path === '/'}
+                    onClick={onMobileClose}
+                    title={collapsed ? label : undefined}
+                    className={({ isActive }) => `sidebar-link ${isActive ? 'sidebar-link-active' : ''} ${collapsed ? 'lg:justify-center lg:px-2' : ''}`}
+                  >
+                    <Icon size={17} strokeWidth={1.8} className="shrink-0" />
+                    <span className={`min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
+                      <span className="block truncate text-[13px] font-medium">{label}</span>
+                      <span className="mt-0.5 block truncate text-[10px] text-text-muted">{description}</span>
+                    </span>
+                  </NavLink>
+                ))}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div className="border-t border-border p-3">
+          <div className={`research-note ${collapsed ? 'lg:hidden' : ''}`}>
+            <div className="flex items-center gap-2"><Activity size={13} /><span>Research use only</span></div>
+            <p>Simulated quantum circuits · No clinical claims</p>
+          </div>
+          <button onClick={onCollapse} className="mt-2 hidden w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs text-text-muted transition-colors hover:bg-navy-800 hover:text-text-primary lg:flex">
+            {collapsed ? <ChevronRight size={16} /> : <><ChevronLeft size={16} /><span>Collapse navigation</span></>}
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const location = useLocation();
+  const current = ALL_NAV_ITEMS.find((item) => item.path === location.pathname) || ALL_NAV_ITEMS[0];
 
   return (
-    <Router>
-      <div className="flex min-h-screen">
-        <Sidebar collapsed={collapsed} setCollapsed={setCollapsed} />
-        <main className={`flex-1 transition-all duration-300 ${collapsed ? 'ml-[68px]' : 'ml-60'}`}>
-          <div className="p-6 max-w-[1400px] mx-auto">
+    <div className="min-h-screen">
+      <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onCollapse={() => setCollapsed((value) => !value)} onMobileClose={() => setMobileOpen(false)} />
+
+      <div className={`min-h-screen transition-[margin] duration-200 ${collapsed ? 'lg:ml-20' : 'lg:ml-72'}`}>
+        <header className="app-topbar sticky top-0 z-30 flex h-[76px] items-center px-4 sm:px-6 lg:px-8">
+          <button className="icon-button mr-3 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu size={19} /></button>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-text-primary">{current.label}</p>
+            <p className="hidden truncate text-[11px] text-text-muted sm:block">{current.description}</p>
+          </div>
+          <div className="ml-auto flex items-center gap-2 sm:gap-3">
+            <span className="hidden rounded-md border border-border bg-white px-2.5 py-1 text-[10px] font-medium text-text-secondary md:inline-flex">BreakHis · 64 × 64</span>
+            <span className="system-pill"><span className="system-dot" />Local research environment</span>
+          </div>
+        </header>
+
+        <main className="workspace-bg min-h-[calc(100vh-76px)]">
+          <div className="mx-auto max-w-[1460px] p-4 sm:p-6 lg:p-8">
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/dataset" element={<DatasetPage />} />
@@ -97,6 +146,10 @@ export default function App() {
           </div>
         </main>
       </div>
-    </Router>
+    </div>
   );
+}
+
+export default function App() {
+  return <BrowserRouter><AppShell /></BrowserRouter>;
 }

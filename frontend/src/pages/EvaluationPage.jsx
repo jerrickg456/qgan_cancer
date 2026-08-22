@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { BarChart3, Loader2, Award, Target, AlertTriangle, TrendingUp } from 'lucide-react';
+import { Loader2, Award, Target, AlertTriangle, TrendingUp } from 'lucide-react';
 import { getEvaluationMetrics } from '../services/api';
 
 function ConfusionMatrixSVG({ matrix, labels = ['Benign', 'Malignant'] }) {
@@ -31,7 +31,7 @@ function ConfusionMatrixSVG({ matrix, labels = ['Benign', 'Malignant'] }) {
               <rect x={40 + j * cellSize} y={30 + i * cellSize} width={cellSize - 2} height={cellSize - 2}
                 fill={color} rx={6} style={{ animation: `fadeIn 0.5s ease-out ${(i * 2 + j) * 100}ms both` }} />
               <text x={40 + j * cellSize + cellSize / 2} y={30 + i * cellSize + cellSize / 2 + 4}
-                textAnchor="middle" fill="#f1f5f9" fontSize={14} fontWeight={600}>{val}</text>
+                textAnchor="middle" fill="#182230" fontSize={14} fontWeight={600}>{val}</text>
             </g>
           );
         })
@@ -58,7 +58,7 @@ export default function EvaluationPage() {
   useEffect(() => {
     getEvaluationMetrics()
       .then(r => { setMetrics(r.data); setLoading(false); })
-      .catch(e => { setError('No evaluation results yet. Train models and run evaluation first.'); setLoading(false); });
+      .catch(() => { setError('No evaluation results yet. Train models and run evaluation first.'); setLoading(false); });
   }, []);
 
   if (loading) return (

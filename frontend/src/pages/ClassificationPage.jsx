@@ -11,7 +11,7 @@ function ConfidenceGauge({ value, className }) {
   return (
     <div className={`relative inline-flex items-center justify-center ${className}`}>
       <svg width={120} height={120} viewBox="0 0 120 120">
-        <circle cx={60} cy={60} r={radius} fill="none" stroke="#1a1f4a" strokeWidth={8} />
+        <circle cx={60} cy={60} r={radius} fill="none" stroke="#e5e9ee" strokeWidth={8} />
         <circle cx={60} cy={60} r={radius} fill="none" stroke={color} strokeWidth={8}
           strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset}
           transform="rotate(-90 60 60)" style={{ transition: 'stroke-dashoffset 1s ease-out' }} />

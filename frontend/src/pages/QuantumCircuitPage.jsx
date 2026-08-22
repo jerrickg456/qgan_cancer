@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Atom, Loader2, Zap, Play, RefreshCw } from 'lucide-react';
+import { Atom, Loader2, Zap, Play } from 'lucide-react';
 import { getQuantumCircuit, runQuantumCircuit } from '../services/api';
 
 function QuantumCircuitSVG({ numQubits, numLayers, measurements }) {
@@ -71,7 +71,7 @@ function QuantumCircuitSVG({ numQubits, numLayers, measurements }) {
         {Array.from({ length: numQubits }).map((_, q) => (
           <g key={`wire-${q}`}>
             <line x1={10} y1={30 + q * wireSpacing} x2={totalW - 10} y2={30 + q * wireSpacing}
-              stroke="#252b5e" strokeWidth={1.5} />
+              stroke="#cfd6df" strokeWidth={1.5} />
             <text x={5} y={34 + q * wireSpacing} fill="#64748b" fontSize={11} fontFamily="JetBrains Mono">
               q{q}
             </text>
@@ -149,11 +149,11 @@ function BlochSphere({ data, size = 100 }) {
     <div className="flex flex-col items-center gap-1">
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         {/* Sphere outline */}
-        <circle cx={cx} cy={cy} r={r} fill="none" stroke="#252b5e" strokeWidth={1} />
-        <ellipse cx={cx} cy={cy} rx={r} ry={r * 0.3} fill="none" stroke="#252b5e" strokeWidth={0.5} strokeDasharray="3,3" />
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke="#cfd6df" strokeWidth={1} />
+        <ellipse cx={cx} cy={cy} rx={r} ry={r * 0.3} fill="none" stroke="#cfd6df" strokeWidth={0.5} strokeDasharray="3,3" />
         {/* Axes */}
-        <line x1={cx} y1={cy - r} x2={cx} y2={cy + r} stroke="#1a1f4a" strokeWidth={0.5} />
-        <line x1={cx - r} y1={cy} x2={cx + r} y2={cy} stroke="#1a1f4a" strokeWidth={0.5} />
+        <line x1={cx} y1={cy - r} x2={cx} y2={cy + r} stroke="#dfe4ea" strokeWidth={0.5} />
+        <line x1={cx - r} y1={cy} x2={cx + r} y2={cy} stroke="#dfe4ea" strokeWidth={0.5} />
         {/* State labels */}
         <text x={cx} y={8} textAnchor="middle" fill="#60a5fa" fontSize={8}>|0⟩</text>
         <text x={cx} y={size - 2} textAnchor="middle" fill="#f43f5e" fontSize={8}>|1⟩</text>
@@ -213,7 +213,7 @@ export default function QuantumCircuitPage() {
   useEffect(() => {
     getQuantumCircuit()
       .then(r => { setCircuit(r.data); setLoading(false); })
-      .catch(e => { setError('Failed to load quantum circuit info. Ensure backend is running.'); setLoading(false); });
+      .catch(() => { setError('Failed to load quantum circuit info. Ensure backend is running.'); setLoading(false); });
   }, []);
 
   const handleRun = async () => {

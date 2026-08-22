@@ -104,7 +104,7 @@ export default function ExplainabilityPage() {
                     return (
                       <button key={tab.id} onClick={() => setActiveTab(tab.id)}
                         className={`px-4 py-2 rounded-lg text-sm transition-all flex items-center gap-2 ${activeTab === tab.id
-                          ? 'bg-accent-blue/20 text-accent-blue-light font-medium' : 'text-text-secondary hover:bg-white/5'}`}>
+                          ? 'bg-accent-blue/20 text-accent-blue-light font-medium' : 'text-text-secondary hover:bg-navy-900'}`}>
                         <TabIcon size={14} /> {tab.label}
                       </button>
                     );
