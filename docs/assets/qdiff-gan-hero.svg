@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title description">
+  <title id="title">QDiff-GAN animated project banner</title>
+  <desc id="description">Quantum circuit particles flow through diffusion and GAN stages into a histopathology image.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#071426"/>
+      <stop offset="0.52" stop-color="#0b1f3a"/>
+      <stop offset="1" stop-color="#171339"/>
+    </linearGradient>
+    <linearGradient id="electric" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3ce6ff"/>
+      <stop offset="0.55" stop-color="#8b7bff"/>
+      <stop offset="1" stop-color="#ff68b4"/>
+    </linearGradient>
+    <radialGradient id="tissue" cx="50%" cy="45%" r="70%">
+      <stop offset="0" stop-color="#ffd8ef"/>
+      <stop offset="0.58" stop-color="#eaa4ce"/>
+      <stop offset="1" stop-color="#9a5ea4"/>
+    </radialGradient>
+    <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="2.5"/></filter>
+    <clipPath id="slide"><rect x="916" y="88" width="216" height="216" rx="26"/></clipPath>
+    <path id="flowPath" d="M225 210 C330 125 405 295 510 210 S690 125 785 210 S900 260 952 210"/>
+    <style>
+      .pulse { animation: pulse 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+      .pulse-delay { animation-delay: -1.4s; }
+      .spin { animation: spin 14s linear infinite; transform-origin: 600px 210px; }
+      .dash { stroke-dasharray: 9 16; animation: dash 2.3s linear infinite; }
+      .float { animation: float 4s ease-in-out infinite; }
+      .cell { animation: cell 5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+      @keyframes pulse { 0%,100% { opacity:.55; transform:scale(.86) } 50% { opacity:1; transform:scale(1.16) } }
+      @keyframes spin { to { transform:rotate(360deg) } }
+      @keyframes dash { to { stroke-dashoffset:-50 } }
+      @keyframes float { 0%,100% { transform:translateY(0) } 50% { transform:translateY(-8px) } }
+      @keyframes cell { 0%,100% { transform:scale(.95); opacity:.72 } 50% { transform:scale(1.08); opacity:1 } }
+    </style>
+  </defs>
+
+  <rect width="1200" height="420" rx="32" fill="url(#background)"/>
+  <circle cx="102" cy="62" r="180" fill="#1bd8ff" opacity=".05"/>
+  <circle cx="1080" cy="390" r="250" fill="#ff5bb6" opacity=".055"/>
+  <g opacity=".14" stroke="#9edcff">
+    <path d="M0 70H1200M0 140H1200M0 210H1200M0 280H1200M0 350H1200"/>
+    <path d="M100 0V420M200 0V420M300 0V420M400 0V420M500 0V420M600 0V420M700 0V420M800 0V420M900 0V420M1000 0V420M1100 0V420"/>
+  </g>
+
+  <text x="68" y="72" fill="#eaf8ff" font-family="Inter,Segoe UI,sans-serif" font-size="42" font-weight="800" letter-spacing="1">QDiff-GAN</text>
+  <text x="68" y="105" fill="#8fb6d9" font-family="Inter,Segoe UI,sans-serif" font-size="17">QUANTUM-CONDITIONED DIFFUSION · GAN REFINEMENT · EXPLAINABLE DIAGNOSIS</text>
+
+  <path d="M225 210 C330 125 405 295 510 210 S690 125 785 210 S900 260 952 210" fill="none" stroke="#50dfff" stroke-width="2" opacity=".22" filter="url(#glow)"/>
+  <path class="dash" d="M225 210 C330 125 405 295 510 210 S690 125 785 210 S900 260 952 210" fill="none" stroke="url(#electric)" stroke-width="3"/>
+
+  <g class="float">
+    <rect x="68" y="148" width="157" height="126" rx="22" fill="#0e2a48" stroke="#38ddff" stroke-width="2"/>
+    <text x="92" y="179" fill="#7cecff" font-family="monospace" font-size="13">4-QUBIT PQC</text>
+    <g stroke="#79eaff" stroke-width="2" fill="none">
+      <path d="M91 198H201M91 220H201M91 242H201" opacity=".65"/>
+      <circle class="pulse" cx="111" cy="198" r="7" fill="#071426"/>
+      <circle class="pulse pulse-delay" cx="146" cy="220" r="7" fill="#071426"/>
+      <circle class="pulse" cx="181" cy="242" r="7" fill="#071426"/>
+      <path d="M146 198V242"/><circle cx="146" cy="198" r="4" fill="#79eaff"/><path d="M140 242H152M146 236V248"/>
+    </g>
+  </g>
+
+  <g class="spin" fill="none" stroke="url(#electric)" opacity=".72">
+    <circle cx="600" cy="210" r="112" stroke-dasharray="3 14"/>
+    <circle cx="600" cy="210" r="94" stroke-dasharray="18 9" opacity=".5"/>
+  </g>
+  <g class="float">
+    <circle cx="600" cy="210" r="73" fill="#101c3d" stroke="#907eff" stroke-width="2" filter="url(#glow)"/>
+    <path d="M567 192c18-23 48-26 69-8s24 49 4 69-52 21-72 0-20-44-1-61Z" fill="none" stroke="#ad9cff" stroke-width="3" stroke-dasharray="6 6"/>
+    <path d="M580 229c13 10 28 10 41 0M583 207c11-9 23-10 34-2" fill="none" stroke="#55e1ff" stroke-width="3"/>
+    <text x="559" y="303" fill="#c7c1ff" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="700">DDIM DENOISING</text>
+  </g>
+
+  <g class="float" style="animation-delay:-2s">
+    <rect x="755" y="162" width="148" height="96" rx="20" fill="#211638" stroke="#ff70ba" stroke-width="2"/>
+    <path d="M779 190h98M779 210h98M779 230h98" stroke="#ff9acd" opacity=".62"/>
+    <path d="M790 181v58M817 181v58M844 181v58M871 181v58" stroke="#b277ff" opacity=".45"/>
+    <text x="782" y="284" fill="#ff9bce" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="700">RESNET REFINER</text>
+  </g>
+
+  <g clip-path="url(#slide)">
+    <rect x="916" y="88" width="216" height="216" fill="url(#tissue)"/>
+    <path d="M901 134c55-31 76 28 126 4s80-7 125 29M901 246c50-27 93 22 132-1s77-19 123 11" fill="none" stroke="#f7d4e9" stroke-width="18" opacity=".65" filter="url(#soft)"/>
+    <g fill="#5b2f76">
+      <ellipse class="cell" cx="949" cy="132" rx="7" ry="11" transform="rotate(-22 949 132)"/>
+      <ellipse class="cell" cx="987" cy="161" rx="8" ry="12" transform="rotate(34 987 161)" style="animation-delay:-1s"/>
+      <ellipse class="cell" cx="1027" cy="124" rx="6" ry="10" transform="rotate(12 1027 124)" style="animation-delay:-2s"/>
+      <ellipse class="cell" cx="1073" cy="151" rx="9" ry="13" transform="rotate(-28 1073 151)"/>
+      <ellipse class="cell" cx="1110" cy="118" rx="7" ry="10" transform="rotate(30 1110 118)" style="animation-delay:-3s"/>
+      <ellipse class="cell" cx="958" cy="213" rx="8" ry="12" transform="rotate(20 958 213)"/>
+      <ellipse class="cell" cx="1004" cy="238" rx="7" ry="11" transform="rotate(-35 1004 238)" style="animation-delay:-2s"/>
+      <ellipse class="cell" cx="1054" cy="207" rx="9" ry="13" transform="rotate(18 1054 207)"/>
+      <ellipse class="cell" cx="1097" cy="240" rx="7" ry="11" transform="rotate(-15 1097 240)" style="animation-delay:-1s"/>
+      <ellipse class="cell" cx="1120" cy="198" rx="6" ry="10" transform="rotate(35 1120 198)"/>
+      <ellipse class="cell" cx="982" cy="278" rx="7" ry="10" transform="rotate(-17 982 278)"/>
+      <ellipse class="cell" cx="1040" cy="270" rx="8" ry="12" transform="rotate(22 1040 270)" style="animation-delay:-2.5s"/>
+      <ellipse class="cell" cx="1090" cy="282" rx="7" ry="11" transform="rotate(-24 1090 282)"/>
+    </g>
+  </g>
+  <rect x="916" y="88" width="216" height="216" rx="26" fill="none" stroke="url(#electric)" stroke-width="3" filter="url(#glow)"/>
+  <text x="945" y="331" fill="#ffd6ec" font-family="Inter,Segoe UI,sans-serif" font-size="13" font-weight="700">SYNTHETIC H&amp;E · 64×64</text>
+
+  <g fill="#c9f8ff" filter="url(#glow)">
+    <circle r="5"><animateMotion dur="3.4s" repeatCount="indefinite"><mpath href="#flowPath"/></animateMotion></circle>
+    <circle r="3" opacity=".8"><animateMotion dur="3.4s" begin="-1.15s" repeatCount="indefinite"><mpath href="#flowPath"/></animateMotion></circle>
+    <circle r="4" fill="#ff9bd0"><animateMotion dur="3.4s" begin="-2.3s" repeatCount="indefinite"><mpath href="#flowPath"/></animateMotion></circle>
+  </g>
+
+  <g font-family="Inter,Segoe UI,sans-serif" font-size="13" fill="#8db2d4">
+    <text x="68" y="370">PATIENT-SAFE SPLITS</text>
+    <text x="265" y="370">TRAIN-ONLY GENERATORS</text>
+    <text x="495" y="370">CLASSICAL ↔ QUANTUM ABLATION</text>
+    <text x="790" y="370">FID · KID · NOVELTY</text>
+    <text x="1010" y="370">GRAD-CAM</text>
+  </g>
+  <rect x="68" y="387" width="1064" height="2" rx="1" fill="url(#electric)" opacity=".55"/>
+</svg>

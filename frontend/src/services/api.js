@@ -15,6 +15,23 @@ export const getAllResults = () => api.get('/results');
 // Dataset
 export const getDatasets = () => api.get('/datasets');
 export const analyzeDataset = (data) => api.post('/dataset/analyze', data);
+export const getDatasetSummary = () => api.get('/dataset/summary');
+export const scanDataset = () => api.post('/dataset/analyze', {
+  dataset_name: 'breakhis',
+  magnification: 'all',
+}).then(response => ({
+  ...response,
+  data: {
+    ...response.data.total_statistics,
+    splits: {
+      train: response.data.train,
+      val: response.data.val,
+      test: response.data.test,
+    },
+    is_demo: false,
+    magnification: 'all',
+  },
+}));
 
 // Generation
 export const generateImages = (data) => api.post('/generate', data);
@@ -38,6 +55,8 @@ export const explainImage = (file) => {
 
 // Experiments
 export const getExperiments = () => api.get('/experiments');
+export const runExperiment = (data) => api.post('/experiments/run', data);
+export const getEvaluationMetrics = () => api.get('/evaluation');
 
 // Quantum
 export const getQuantumCircuit = () => api.get('/quantum/circuit');

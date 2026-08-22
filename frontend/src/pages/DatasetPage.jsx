@@ -70,7 +70,7 @@ export default function DatasetPage() {
                 <div className="p-2 rounded-lg bg-accent-purple/15"><Users size={18} className="text-accent-purple" /></div>
                 <span className="text-xs text-text-muted">Patients</span>
               </div>
-              <p className="text-2xl font-bold text-accent-purple-light">{summary.num_patients || '20+'}</p>
+              <p className="text-2xl font-bold text-accent-purple-light">{summary.num_patients ?? '—'}</p>
               <p className="text-[10px] text-text-muted mt-1">Patient-level splits</p>
             </div>
 
@@ -79,7 +79,7 @@ export default function DatasetPage() {
                 <div className="p-2 rounded-lg bg-accent-cyan/15"><Layers size={18} className="text-accent-cyan" /></div>
                 <span className="text-xs text-text-muted">Magnification</span>
               </div>
-              <p className="text-2xl font-bold text-accent-cyan">{summary.magnification || '200X'}</p>
+              <p className="text-2xl font-bold text-accent-cyan">{summary.magnification || 'all'}</p>
               <p className="text-[10px] text-text-muted mt-1">Optical zoom level</p>
             </div>
 
@@ -88,8 +88,8 @@ export default function DatasetPage() {
                 <div className="p-2 rounded-lg bg-accent-emerald/15"><Database size={18} className="text-accent-emerald" /></div>
                 <span className="text-xs text-text-muted">Mode</span>
               </div>
-              <p className="text-2xl font-bold text-accent-emerald">{summary.is_demo ? 'Demo Mode' : 'Real BreakHis'}</p>
-              <p className="text-[10px] text-text-muted mt-1">{summary.is_demo ? 'Synthetic fallback' : 'Validated dataset'}</p>
+              <p className="text-2xl font-bold text-accent-emerald">Real BreakHis</p>
+              <p className="text-[10px] text-text-muted mt-1">Measured dataset only</p>
             </div>
           </div>
 
@@ -101,8 +101,8 @@ export default function DatasetPage() {
                 <BarChart2 size={16} className="text-accent-blue" /> Binary Class Distribution
               </h2>
               <div className="space-y-4">
-                {Object.entries(summary.class_distribution || { Benign: 625, Malignant: 1388 }).map(([cls, count]) => {
-                  const total = summary.total_images || 2013;
+                {Object.entries(summary.class_distribution || {}).map(([cls, count]) => {
+                  const total = summary.total_images || 1;
                   const pct = Math.round((count / total) * 100);
                   const isBenign = cls.toLowerCase().includes('benign');
                   return (
