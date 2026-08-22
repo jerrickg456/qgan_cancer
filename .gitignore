@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+
+# JavaScript
+frontend/node_modules/
+frontend/dist/
+*.log
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Private datasets (never commit patient imagery)
+BreakHis - Breast Cancer Histopathological Database/
+dataset/
+data/raw/
+data/processed/
+
+# Runtime artifacts
+checkpoints/
+experiments/
+results/
+data/generated/
+data/demo/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Local secrets and overrides
+.env
+.env.*
+!.env.example
+config.local.yaml
+
