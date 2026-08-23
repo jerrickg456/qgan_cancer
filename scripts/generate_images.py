@@ -18,6 +18,7 @@ from backend.models.factory import (
     build_gan,
     load_diffusion_checkpoint,
     load_gan_checkpoint,
+    preferred_checkpoint,
 )
 from backend.utils.seed import set_seed
 
@@ -52,7 +53,9 @@ def main() -> int:
     diffusion_path = None
     gan_path = None
     if diffusion is not None:
-        diffusion_path = Path(config.checkpoint_dir) / "diffusion" / spec["conditioning"] / "latest.pt"
+        diffusion_path = preferred_checkpoint(
+            Path(config.checkpoint_dir) / "diffusion" / spec["conditioning"]
+        )
         load_diffusion_checkpoint(diffusion, conditioner, diffusion_path, config.device)
     if gan is not None:
         gan_folder = "gan_only" if args.ablation == "A" else spec["conditioning"]

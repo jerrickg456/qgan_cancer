@@ -20,6 +20,7 @@ from backend.models.factory import (
     build_diffusion,
     build_gan,
     load_diffusion_checkpoint,
+    preferred_checkpoint,
 )
 from backend.training.train_gan import train_gan
 from backend.utils.logging_utils import ExperimentLogger
@@ -61,8 +62,8 @@ def main() -> int:
     if input_mode == "diffusion":
         diffusion = build_diffusion(config)
         conditioner = build_conditioner(config, args.mode)
-        diffusion_checkpoint = (
-            Path(config.checkpoint_dir) / "diffusion" / args.mode / "latest.pt"
+        diffusion_checkpoint = preferred_checkpoint(
+            Path(config.checkpoint_dir) / "diffusion" / args.mode
         )
         load_diffusion_checkpoint(
             diffusion, conditioner, diffusion_checkpoint, config.device

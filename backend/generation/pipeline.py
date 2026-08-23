@@ -195,7 +195,10 @@ class GenerationPipeline:
         if self.gan is not None:
             self.gan = self.gan.to(device).eval()
         if self.quantum_layer is not None:
-            self.quantum_layer = self.quantum_layer.to(device).eval()
+            # PennyLane's default.qubit simulator executes on CPU. Keep the
+            # complete hybrid conditioner together on CPU and transfer only
+            # its small conditioning vector back to the generation device.
+            self.quantum_layer = self.quantum_layer.to("cpu").float().eval()
         if self.classical_layer is not None:
             self.classical_layer = self.classical_layer.to(device).eval()
     
@@ -271,14 +274,18 @@ class GenerationPipeline:
         labels: torch.Tensor,
         use_quantum: bool,
     ) -> Optional[torch.Tensor]:
+        layer = None
         if use_quantum and self.quantum_layer is not None:
-            return self.quantum_layer(z, labels)
+            layer = self.quantum_layer
         elif self.classical_layer is not None:
-            return self.classical_layer(z, labels)
+            layer = self.classical_layer
         elif self.quantum_layer is not None:
-            return self.quantum_layer(z, labels)
-        else:
+            layer = self.quantum_layer
+        if layer is None:
             return None
+        layer_device = next(layer.parameters()).device
+        conditioning = layer(z.to(layer_device), labels.to(layer_device))
+        return conditioning.to(self.device)
     
     def save_generated_images(
         self,

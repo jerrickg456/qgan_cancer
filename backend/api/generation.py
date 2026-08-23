@@ -133,18 +133,22 @@ async def generate_images(request: GenerateRequest):
     
     config = get_config()
     models = _get_or_build_models(config)
-    from backend.models.factory import load_diffusion_checkpoint, load_gan_checkpoint
+    from backend.models.factory import (
+        load_diffusion_checkpoint,
+        load_gan_checkpoint,
+        preferred_checkpoint,
+    )
 
     class_name = "benign" if request.class_label == 0 else "malignant"
     conditioning_mode = "quantum" if request.use_quantum else "classical"
     conditioner = models[conditioning_mode]
     if request.use_diffusion:
-        diffusion_path = (
+        diffusion_dir = (
             Path(config.checkpoint_dir)
             / "diffusion"
             / conditioning_mode
-            / "latest.pt"
         )
+        diffusion_path = preferred_checkpoint(diffusion_dir)
         try:
             load_diffusion_checkpoint(
                 models["diffusion"], conditioner, diffusion_path, config.device

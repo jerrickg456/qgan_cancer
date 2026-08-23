@@ -62,6 +62,13 @@ def require_checkpoint(path: str | Path) -> Path:
     return path
 
 
+def preferred_checkpoint(directory: str | Path) -> Path:
+    """Select the best validation/training checkpoint, falling back to latest."""
+    directory = Path(directory)
+    best = directory / "best.pt"
+    return best if best.is_file() else directory / "latest.pt"
+
+
 def load_diffusion_checkpoint(
     model: DDPM, conditioner, path: str | Path, device: torch.device
 ) -> dict:
@@ -82,4 +89,3 @@ def load_gan_checkpoint(model: RefinementGAN, path: str | Path, device: torch.de
     if "discriminator_state_dict" in checkpoint:
         model.discriminator.load_state_dict(checkpoint["discriminator_state_dict"], strict=True)
     return checkpoint
-

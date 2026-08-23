@@ -44,10 +44,12 @@ The repository is deliberately strict about research validity:
 | GAN refiner | ✅ Implemented | Residual refiner, PatchGAN, LSGAN, VGG perceptual and L1 content loss |
 | EfficientNet + Grad-CAM | ✅ Implemented | 224×224 bicubic classifier boundary and last-conv explanations |
 | Evaluation suite | ✅ Implemented | FID, KID, realism classifier and nearest-neighbor novelty check |
-| Automated tests | ✅ Passing | `15 passed` in the current verification run |
-| Long GPU training | ⏳ Not run in this snapshot | Checkpoints and metrics are intentionally not committed |
+| Automated tests | ✅ Passing | `21 passed` in the current verification run |
+| Local GPU training | ✅ Completed | Quantum DDPM 15 epochs, class-specific GAN refiners 2 epochs, C1 classifier 5 epochs |
+| Classifier validation | ✅ Measured | Accuracy 82.73%, F1 87.95%, ROC-AUC 0.9163 on patient-disjoint validation data |
+| Generator convergence | ⚠️ Incomplete | 100-sample C run: FID 451.10, KID 0.5583; samples remain visibly noisy |
 
-> The implementation is ready for experiments, but plausible images and publishable metrics require real GPU training. A successful smoke test is not a trained model.
+> The local checkpoints prove the complete workflow and produce a useful classifier, but the current generator has not converged to plausible histopathology. Do not describe its noisy samples as realistic or use the measured 100-sample FID/KID as publication-quality evidence. Checkpoints, private data, generated batches, and result files remain intentionally excluded from Git.
 
 ## Architecture
 
@@ -296,7 +298,7 @@ Change hyperparameters in YAML rather than editing training code.
 Start the FastAPI service:
 
 ```powershell
-uvicorn backend.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
 API documentation is available at `http://127.0.0.1:8000/docs`.
@@ -309,11 +311,14 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`.
+Open `http://127.0.0.1:5173`.
+
+On systems where another application owns IPv6 `localhost:5173`, using the explicit IPv4 address above prevents the browser from opening the wrong project.
 
 Key API behavior:
 
 - `GET /api/health` reports the actual Python/PyTorch device.
+- `GET /api/models/status` reports strict checkpoint readiness for each frontend model combination.
 - `POST /api/dataset/analyze` analyzes the real configured dataset; there is no silent demo substitution.
 - `POST /api/generate` returns HTTP 409 if the requested trained checkpoint is missing.
 - `POST /api/classify` and `POST /api/explain` require the configured trained classifier regime.
@@ -345,7 +350,7 @@ Every image has a same-name `.json` sidecar:
   "sampling_method": "ddim",
   "diffusion_steps": 50,
   "seed": 42,
-  "diffusion_checkpoint": "checkpoints/diffusion/quantum/latest.pt",
+  "diffusion_checkpoint": "checkpoints/diffusion/quantum/best.pt",
   "gan_checkpoint": "checkpoints/gan/quantum/malignant/latest.pt"
 }
 ```

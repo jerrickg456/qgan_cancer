@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from backend.config import get_config
+from backend.models.factory import preferred_checkpoint
 
 router = APIRouter()
 
@@ -54,7 +55,7 @@ async def get_model_status():
     config = get_config()
     root = Path(config.checkpoint_dir)
     diffusion = {
-        mode: _checkpoint_status(root / "diffusion" / mode / "latest.pt")
+        mode: _checkpoint_status(preferred_checkpoint(root / "diffusion" / mode))
         for mode in ("quantum", "classical")
     }
     gan = {

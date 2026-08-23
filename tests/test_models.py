@@ -108,3 +108,27 @@ def test_generation_refuses_random_initialization(config):
     pipeline = GenerationPipeline(diffusion_model=ddpm, diffusion_ready=False)
     with pytest.raises(RuntimeError, match="trained diffusion checkpoint"):
         pipeline.generate(use_diffusion=True, use_gan=False)
+
+
+def test_generation_keeps_default_qubit_conditioner_on_cpu(config):
+    quantum = QuantumFeatureLayer(
+        latent_dim=config.latent_dim,
+        num_qubits=config.num_qubits,
+        num_layers=config.quantum_layers,
+        conditioning_dim=config.conditioning_dim,
+    )
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    pipeline = GenerationPipeline(
+        quantum_layer=quantum,
+        latent_dim=config.latent_dim,
+        conditioning_dim=config.conditioning_dim,
+        device=device,
+    )
+    assert next(pipeline.quantum_layer.parameters()).device.type == "cpu"
+    conditioning = pipeline._get_conditioning(
+        torch.randn(1, config.latent_dim, device=device),
+        torch.tensor([0], device=device),
+        use_quantum=True,
+    )
+    assert conditioning.device.type == device.type
+    assert conditioning.shape == (1, config.conditioning_dim)
