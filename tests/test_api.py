@@ -17,6 +17,16 @@ def test_health_endpoint():
     assert "gpu_info" in data
 
 
+def test_model_status_endpoint():
+    response = client.get("/api/models/status")
+    assert response.status_code == 200
+    data = response.json()
+    assert set(data["diffusion"]) == {"quantum", "classical"}
+    assert set(data["gan"]) == {"quantum", "classical", "gan_only"}
+    assert set(data["gan"]["quantum"]) == {"benign", "malignant"}
+    assert "classifier" in data
+
+
 def test_quantum_circuit_endpoint():
     response = client.get("/api/quantum/circuit")
     assert response.status_code == 200

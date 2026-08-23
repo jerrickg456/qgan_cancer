@@ -30,7 +30,7 @@ async def explain_prediction(file: UploadFile = File(...)):
     img_np = np.array(img)
     
     # Preprocess
-    transform = get_eval_transforms(config.image_size)
+    transform = get_eval_transforms(config.classifier_image_size)
     transformed = transform(image=img_np)
     img_tensor = transformed["image"].unsqueeze(0).to(config.device)
     

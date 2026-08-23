@@ -1,4 +1,6 @@
-"""System / health API endpoints."""
+"""System / health and model-readiness API endpoints."""
+
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from backend.config import get_config
@@ -34,6 +36,46 @@ async def health_check():
 async def get_training_status():
     """Get current training progress for all models."""
     return training_status
+
+
+def _checkpoint_status(path: Path) -> dict:
+    """Return lightweight checkpoint metadata without loading model weights."""
+    ready = path.is_file() and path.stat().st_size > 0
+    return {
+        "ready": ready,
+        "path": str(path),
+        "size_mb": round(path.stat().st_size / (1024 ** 2), 2) if ready else 0.0,
+    }
+
+
+@router.get("/models/status")
+async def get_model_status():
+    """Report which strict checkpoint combinations are ready for the UI."""
+    config = get_config()
+    root = Path(config.checkpoint_dir)
+    diffusion = {
+        mode: _checkpoint_status(root / "diffusion" / mode / "latest.pt")
+        for mode in ("quantum", "classical")
+    }
+    gan = {
+        mode: {
+            class_name: _checkpoint_status(
+                root / "gan" / mode / class_name / "latest.pt"
+            )
+            for class_name in ("benign", "malignant")
+        }
+        for mode in ("quantum", "classical", "gan_only")
+    }
+    classifier = _checkpoint_status(
+        root / "classifier" / config.classifier_active_regime / "best.pt"
+    )
+    classifier["regime"] = config.classifier_active_regime
+    return {
+        "device": str(config.device),
+        "diffusion": diffusion,
+        "gan": gan,
+        "classifier": classifier,
+    }
 
 
 @router.get("/results")

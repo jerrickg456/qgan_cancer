@@ -1,8 +1,13 @@
-import { useState } from 'react';
-import { Sparkles, Download, Loader2, AlertTriangle, Zap, ArrowRight } from 'lucide-react';
-import { generateImages, trainDiffusion } from '../services/api';
+import { useEffect, useState } from 'react';
+import { Sparkles, Download, Loader2, AlertTriangle, Zap, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { generateImages, getModelStatus, trainDiffusion } from '../services/api';
 
-function DiffusionProcessDiagram() {
+function DiffusionProcessDiagram({ modelStatus }) {
+  const quantumDiffusionReady = modelStatus?.diffusion?.quantum?.ready;
+  const benignGanReady = modelStatus?.gan?.quantum?.benign?.ready;
+  const malignantGanReady = modelStatus?.gan?.quantum?.malignant?.ready;
+  const pipelineReady = quantumDiffusionReady && benignGanReady && malignantGanReady;
+
   return (
     <div className="glass-card p-6 text-center space-y-6">
       <div className="flex items-center justify-center gap-2 mb-2">
@@ -29,15 +34,19 @@ function DiffusionProcessDiagram() {
           </div>
         ))}
       </div>
-      <div className="p-4 rounded-xl bg-accent-amber/5 border border-accent-amber/20">
+      <div className={`p-4 rounded-xl border ${pipelineReady ? 'bg-accent-emerald/5 border-accent-emerald/20' : 'bg-accent-amber/5 border-accent-amber/20'}`}>
         <div className="flex items-start gap-2">
-          <AlertTriangle size={16} className="text-accent-amber mt-0.5 flex-shrink-0" />
+          {pipelineReady
+            ? <CheckCircle2 size={16} className="text-accent-emerald mt-0.5 flex-shrink-0" />
+            : <AlertTriangle size={16} className="text-accent-amber mt-0.5 flex-shrink-0" />}
           <div className="text-left">
-            <p className="text-sm font-medium text-accent-amber">Models Not Trained Yet</p>
+            <p className={`text-sm font-medium ${pipelineReady ? 'text-accent-emerald' : 'text-accent-amber'}`}>
+              {pipelineReady ? 'Quantum pipeline ready' : 'Training checkpoints are incomplete'}
+            </p>
             <p className="text-xs text-text-muted mt-1">
-              The diffusion and GAN models need training on the BreakHis dataset before they can generate
-              realistic histopathology images. Use the "Train Diffusion Model" section below to start training.
-              The quantum circuit is functional and will condition the generation process.
+              {pipelineReady
+                ? 'The trained diffusion model and both class-specific GAN refiners are available on this system.'
+                : 'Generation is enabled only for combinations with validated local checkpoints.'}
             </p>
           </div>
         </div>
@@ -52,7 +61,7 @@ export default function GeneratePage() {
   const [useQuantum, setUseQuantum] = useState(true);
   const [useDiffusion, setUseDiffusion] = useState(true);
   const [useGan, setUseGan] = useState(true);
-  const [samplingMethod, setSamplingMethod] = useState('ddpm');
+  const [samplingMethod, setSamplingMethod] = useState('ddim');
   const [seed, setSeed] = useState('');
   const [images, setImages] = useState([]);
   const [generating, setGenerating] = useState(false);
@@ -61,6 +70,29 @@ export default function GeneratePage() {
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   const [modelsUntrained, setModelsUntrained] = useState(null);
+  const [modelStatus, setModelStatus] = useState(null);
+
+  const refreshModelStatus = async () => {
+    try {
+      const response = await getModelStatus();
+      setModelStatus(response.data);
+    } catch {
+      setModelStatus(null);
+    }
+  };
+
+  useEffect(() => {
+    refreshModelStatus();
+  }, []);
+
+  const className = classLabel === 0 ? 'benign' : 'malignant';
+  const conditioningMode = useQuantum ? 'quantum' : 'classical';
+  const ganMode = useDiffusion ? conditioningMode : 'gan_only';
+  const diffusionReady = !useDiffusion || modelStatus?.diffusion?.[conditioningMode]?.ready;
+  const ganReady = !useGan || modelStatus?.gan?.[ganMode]?.[className]?.ready;
+  const configurationReady = Boolean(
+    modelStatus && (useDiffusion || useGan) && diffusionReady && ganReady
+  );
 
   const handleGenerate = async () => {
     setGenerating(true); setError(null);
@@ -75,6 +107,7 @@ export default function GeneratePage() {
       setResult(resp.data);
       // Check if models were trained
       setModelsUntrained(resp.data.models_untrained);
+      refreshModelStatus();
     } catch (e) {
       setError(e.response?.data?.detail || 'Generation failed. Ensure backend is running and models are trained.');
     }
@@ -132,8 +165,8 @@ export default function GeneratePage() {
               <label className="text-xs text-text-secondary mb-1 block">Sampling Method</label>
               <select value={samplingMethod} onChange={e => setSamplingMethod(e.target.value)}
                 className="w-full bg-navy-800 border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:border-accent-blue focus:outline-none">
-                <option value="ddpm">DDPM</option>
                 <option value="ddim">DDIM (Faster)</option>
+                <option value="ddpm">DDPM (1,000 steps)</option>
               </select>
             </div>
 
@@ -165,7 +198,15 @@ export default function GeneratePage() {
               ))}
             </div>
 
-            <button onClick={handleGenerate} disabled={generating} className="btn-primary w-full flex items-center justify-center gap-2">
+            {!configurationReady && (
+              <p className="text-xs text-accent-amber leading-relaxed">
+                {!modelStatus
+                  ? 'Checking local model checkpoints…'
+                  : 'This model combination has not been trained. Select Quantum + Diffusion, with optional GAN refinement.'}
+              </p>
+            )}
+
+            <button onClick={handleGenerate} disabled={generating || !configurationReady} className="btn-primary w-full flex items-center justify-center gap-2">
               {generating ? <><Loader2 size={16} className="animate-spin" /> Generating...</> : <><Sparkles size={16} /> Generate Images</>}
             </button>
           </div>
@@ -244,7 +285,7 @@ export default function GeneratePage() {
                 ))}
               </div>
             ) : (
-              <DiffusionProcessDiagram />
+              <DiffusionProcessDiagram modelStatus={modelStatus} />
             )}
           </div>
         </div>

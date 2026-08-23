@@ -61,7 +61,7 @@ def main() -> int:
     assert_train_only(train_records)
 
     real_train = HistopathologyDataset(
-        train_records, config.image_size, is_training=True,
+        train_records, config.classifier_image_size, is_training=True,
         augmentation_enabled=config.augmentation_enabled,
     )
     datasets = [real_train]
@@ -76,14 +76,14 @@ def main() -> int:
         assert_train_only(generated_records)
         datasets.append(
             HistopathologyDataset(
-                generated_records, config.image_size, is_training=True,
+                generated_records, config.classifier_image_size, is_training=True,
                 augmentation_enabled=config.augmentation_enabled,
             )
         )
 
     train_dataset = datasets[0] if len(datasets) == 1 else ConcatDataset(datasets)
     val_dataset = HistopathologyDataset(
-        val_records, config.image_size, is_training=False
+        val_records, config.classifier_image_size, is_training=False
     )
     train_loader = DataLoader(
         train_dataset,

@@ -81,7 +81,7 @@ class ExperimentLogger:
         if torch.cuda.is_available():
             info["gpu_name"] = torch.cuda.get_device_name(0)
             props = torch.cuda.get_device_properties(0)
-            info["vram_total_gb"] = round(props.total_mem / (1024 ** 3), 2)
+            info["vram_total_gb"] = round(props.total_memory / (1024 ** 3), 2)
         return info
     
     def log_config(self, config: dict) -> None:

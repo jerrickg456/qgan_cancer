@@ -3,7 +3,7 @@
 import base64
 import io
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import numpy as np
 import torch
@@ -61,7 +61,7 @@ async def classify_image(file: UploadFile = File(...)):
     
     # Preprocess
     from backend.data.preprocessing import get_eval_transforms
-    transform = get_eval_transforms(config.image_size)
+    transform = get_eval_transforms(config.classifier_image_size)
     transformed = transform(image=img_np)
     img_tensor = transformed["image"].unsqueeze(0).to(config.device)
     
@@ -83,7 +83,7 @@ class TrainClassifierRequest(BaseModel):
     epochs: int = 30
     learning_rate: float = 0.0001
     use_synthetic: bool = False
-    training_mode: str = "real_only"  # "real_only" or "real_synthetic"
+    training_mode: Literal["real_only", "real_synthetic"] = "real_only"
 
 
 @router.post("/train/classifier")
@@ -96,12 +96,22 @@ async def start_classifier_training(
         return {"status": "already_running"}
     
     config = get_config()
+    regime = "C4" if request.training_mode == "real_synthetic" else "C1"
+    generated_root = Path(config.generation_save_dir) / "C"
+    if regime == "C4" and not any(generated_root.glob("*/*.png")):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "No quantum synthetic images found in data/generated/C. "
+                "Generate benign and malignant images before training C4."
+            ),
+        )
     training_status["classifier"]["running"] = True
     training_status["classifier"]["progress"] = 0
     
     def _run():
         try:
-            from torch.utils.data import DataLoader
+            from torch.utils.data import ConcatDataset, DataLoader
             from backend.models.classifier import HistopathologyClassifier
             from backend.data.dataset_loader import HistopathologyDataset
             from backend.data.dataset_manager import build_breakhis_manifest
@@ -119,8 +129,27 @@ async def start_classifier_training(
             train_rec = [record for record in records if record["split"] == "train"]
             val_rec = [record for record in records if record["split"] == "val"]
             
-            train_dataset = HistopathologyDataset(train_rec, config.image_size, is_training=True)
-            val_dataset = HistopathologyDataset(val_rec, config.image_size, is_training=False)
+            train_dataset = HistopathologyDataset(
+                train_rec, config.classifier_image_size, is_training=True
+            )
+            if regime == "C4":
+                synthetic_rec = []
+                for label, class_name in ((0, "benign"), (1, "malignant")):
+                    for image_path in sorted((generated_root / class_name).glob("*.png")):
+                        synthetic_rec.append({
+                            "path": str(image_path.resolve()),
+                            "label": label,
+                            "label_name": class_name,
+                            "patient_id": f"synthetic:{image_path.stem}",
+                            "split": "train",
+                        })
+                synthetic_dataset = HistopathologyDataset(
+                    synthetic_rec, config.classifier_image_size, is_training=True
+                )
+                train_dataset = ConcatDataset([train_dataset, synthetic_dataset])
+            val_dataset = HistopathologyDataset(
+                val_rec, config.classifier_image_size, is_training=False
+            )
             
             train_loader = DataLoader(
                 train_dataset, batch_size=config.classifier_batch_size,
@@ -153,7 +182,7 @@ async def start_classifier_training(
                 checkpoint_dir=str(
                     Path(config.checkpoint_dir)
                     / "classifier"
-                    / config.classifier_active_regime
+                    / regime
                 ),
                 device=config.device,
                 progress_callback=progress_cb,
@@ -168,4 +197,8 @@ async def start_classifier_training(
             training_status["classifier"]["running"] = False
     
     background_tasks.add_task(_run)
-    return {"status": "started", "message": "Classifier training started."}
+    return {
+        "status": "started",
+        "regime": regime,
+        "message": f"Classifier training started for {regime}.",
+    }

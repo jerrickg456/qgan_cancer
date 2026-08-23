@@ -4,7 +4,7 @@ import base64
 import io
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
@@ -17,12 +17,12 @@ router = APIRouter()
 
 
 class GenerateRequest(BaseModel):
-    class_label: int = 0  # 0=benign, 1=malignant
+    class_label: Literal[0, 1] = 0  # 0=benign, 1=malignant
     num_images: int = 4
     use_quantum: bool = True
     use_diffusion: bool = True
     use_gan: bool = True
-    sampling_method: str = "ddpm"
+    sampling_method: Literal["ddim", "ddpm"] = "ddim"
     seed: Optional[int] = None
 
 
@@ -39,6 +39,15 @@ class TrainGANRequest(BaseModel):
 
 # In-memory model cache
 _model_cache = {}
+
+
+def _generation_ablation(use_quantum: bool, use_diffusion: bool, use_gan: bool) -> str:
+    """Map an API pipeline selection to its on-disk experiment namespace."""
+    if use_diffusion and use_gan:
+        return "C" if use_quantum else "B"
+    if use_gan:
+        return "A"
+    return "diffusion_quantum" if use_quantum else "diffusion_classical"
 
 
 def _get_or_build_models(config):
@@ -113,8 +122,14 @@ def _get_or_build_models(config):
 @router.post("/generate")
 async def generate_images(request: GenerateRequest):
     """Generate synthetic histopathology images."""
-    import torch
     from backend.generation.pipeline import GenerationPipeline
+
+    if not 1 <= request.num_images <= 16:
+        raise HTTPException(status_code=422, detail="num_images must be between 1 and 16")
+    if not request.use_diffusion and not request.use_gan:
+        raise HTTPException(
+            status_code=422, detail="Enable diffusion, GAN refinement, or both."
+        )
     
     config = get_config()
     models = _get_or_build_models(config)
@@ -182,10 +197,15 @@ async def generate_images(request: GenerateRequest):
         raise HTTPException(status_code=409, detail=str(error)) from error
     
     # Save and encode
+    ablation = _generation_ablation(
+        request.use_quantum, request.use_diffusion, request.use_gan
+    )
+    save_dir = Path(config.generation_save_dir) / ablation
+
     saved_paths = pipeline.save_generated_images(
         images,
         class_name,
-        config.generation_save_dir,
+        str(save_dir),
         metadata={
             "quantum": request.use_quantum,
             "diffusion": request.use_diffusion,
@@ -213,6 +233,8 @@ async def generate_images(request: GenerateRequest):
             "quantum": request.use_quantum,
             "diffusion": request.use_diffusion,
             "gan": request.use_gan,
+            "sampling_method": request.sampling_method,
+            "ablation": ablation,
         },
         "models_untrained": False,
         "disclaimer": "Synthetic research data — Quantum-conditioned H&E histopathology synthesis.",

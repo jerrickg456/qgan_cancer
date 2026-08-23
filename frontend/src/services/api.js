@@ -10,6 +10,7 @@ const api = axios.create({
 // System
 export const getHealth = () => api.get('/health');
 export const getTrainingStatus = () => api.get('/training/status');
+export const getModelStatus = () => api.get('/models/status');
 export const getAllResults = () => api.get('/results');
 
 // Dataset
