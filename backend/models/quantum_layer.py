@@ -83,7 +83,7 @@ class QuantumCircuit:
         """
         # Angle encoding layer — encode classical features as Ry rotations
         for i in range(self.num_qubits):
-            qml.RY(inputs[i], wires=i)
+            qml.RY(inputs[..., i], wires=i)
         
         # Variational layers
         for layer in range(self.num_layers):
@@ -172,6 +172,81 @@ class QuantumCircuit:
         return "\n".join(lines)
 
 
+def _apply_single(state: torch.Tensor, gate: torch.Tensor, wire: int) -> torch.Tensor:
+    """Apply a 2x2 gate (shape (2,2) or batched (B,2,2)) to ``wire`` of a (B,2,...,2) state."""
+    axis = wire + 1
+    state = state.movedim(axis, -1)
+    if gate.dim() == 2:
+        state = state @ gate.transpose(0, 1)
+    else:
+        shape = state.shape
+        flat = state.reshape(shape[0], -1, 2)
+        flat = torch.bmm(flat, gate.transpose(1, 2))
+        state = flat.reshape(shape)
+    return state.movedim(-1, axis)
+
+
+def _apply_cnot(state: torch.Tensor, control: int, target: int) -> torch.Tensor:
+    """CNOT on a (B,2,...,2) state: flip ``target`` where ``control`` is |1>."""
+    c_axis, t_axis = control + 1, target + 1
+    zero = state.select(c_axis, 0)
+    one = state.select(c_axis, 1).flip(t_axis - (1 if t_axis > c_axis else 0))
+    return torch.stack([zero, one], dim=c_axis)
+
+
+def torch_statevector_expvals(
+    angles: torch.Tensor, weights: torch.Tensor, num_qubits: int, num_layers: int
+) -> torch.Tensor:
+    """Exact, batched, differentiable simulation of :meth:`QuantumCircuit._circuit`.
+
+    Implements exactly the same gate sequence as the PennyLane QNode (Ry angle
+    encoding → per layer Rz, CNOT pairs, [odd CNOTs], Ry → ⟨Z⟩ per wire) as a
+    complex state-vector in PyTorch, so it runs on the GPU for a whole batch at
+    once. ``tests/test_models.py`` checks it against PennyLane's default.qubit.
+    """
+    batch = angles.shape[0]
+    real_dtype = torch.float32
+    angles = angles.to(real_dtype)
+    weights = weights.to(device=angles.device, dtype=real_dtype)
+    cdtype = torch.complex64
+    state = torch.zeros((batch,) + (2,) * num_qubits, dtype=cdtype, device=angles.device)
+    state.view(batch, -1)[:, 0] = 1.0
+
+    def ry(theta):
+        c, s = torch.cos(theta / 2), torch.sin(theta / 2)
+        row0 = torch.stack([c, -s], dim=-1)
+        row1 = torch.stack([s, c], dim=-1)
+        return torch.stack([row0, row1], dim=-2).to(cdtype)
+
+    def rz(phi):
+        zero = torch.zeros_like(phi)
+        e_minus = torch.polar(torch.ones_like(phi), -phi / 2)
+        e_plus = torch.polar(torch.ones_like(phi), phi / 2)
+        row0 = torch.stack([e_minus, zero.to(cdtype)], dim=-1)
+        row1 = torch.stack([zero.to(cdtype), e_plus], dim=-1)
+        return torch.stack([row0, row1], dim=-2)
+
+    for i in range(num_qubits):
+        state = _apply_single(state, ry(angles[:, i]), i)
+    for layer in range(num_layers):
+        for i in range(num_qubits):
+            state = _apply_single(state, rz(weights[layer, i, 0]), i)
+        for i in range(0, num_qubits - 1, 2):
+            state = _apply_cnot(state, i, i + 1)
+        if num_qubits > 2 and layer > 0:
+            for i in range(1, num_qubits - 1, 2):
+                state = _apply_cnot(state, i, i + 1)
+        for i in range(num_qubits):
+            state = _apply_single(state, ry(weights[layer, i, 1]), i)
+
+    probs = (state.real ** 2 + state.imag ** 2)
+    expvals = []
+    for i in range(num_qubits):
+        p = probs.movedim(i + 1, 1).reshape(batch, 2, -1).sum(-1)
+        expvals.append(p[:, 0] - p[:, 1])
+    return torch.stack(expvals, dim=-1)
+
+
 class QuantumFeatureLayer(nn.Module):
     """
     Quantum Feature Layer — PyTorch nn.Module.
@@ -198,9 +273,13 @@ class QuantumFeatureLayer(nn.Module):
         conditioning_dim: int = 128,
         backend: str = "default.qubit",
         diff_method: str = "backprop",
+        simulator: str = "torch",
     ):
         super().__init__()
         
+        if simulator not in ("torch", "pennylane"):
+            raise ValueError("simulator must be 'torch' or 'pennylane'")
+        self.simulator = simulator
         self.latent_dim = latent_dim
         self.num_qubits = num_qubits
         self.num_layers = num_layers
@@ -261,22 +340,23 @@ class QuantumFeatureLayer(nn.Module):
         # Normalize to [0, π] for angle encoding
         angles = torch.sigmoid(projected) * math.pi    # (batch, num_qubits)
         
-        # Process each sample through quantum circuit
-        # PennyLane QNodes process one sample at a time
-        quantum_outputs = []
-        for i in range(batch_size):
-            result = self.qc.qnode(angles[i], self.quantum_weights)
-            # Stack expectation values into tensor
-            quantum_out = torch.stack(result)  # (num_qubits,)
-            quantum_outputs.append(quantum_out)
-        
-        quantum_features = torch.stack(quantum_outputs).float()  # (batch, num_qubits) — cast to float32
+        quantum_features = self.measure(angles)  # (batch, num_qubits)
         
         # Project to conditioning dimension
         conditioning = self.output_projection(quantum_features)  # (batch, conditioning_dim)
         
         return conditioning
     
+    def measure(self, angles: torch.Tensor) -> torch.Tensor:
+        """Pauli-Z expectations for a batch of encoding angles."""
+        if self.simulator == "torch":
+            return torch_statevector_expvals(
+                angles, self.quantum_weights, self.num_qubits, self.num_layers
+            )
+        # PennyLane parameter broadcasting: one QNode call for the whole batch.
+        result = self.qc.qnode(angles.cpu(), self.quantum_weights.cpu())
+        return torch.stack(list(result), dim=-1).float().to(angles.device)
+
     def get_quantum_features(
         self,
         z: torch.Tensor,
@@ -297,9 +377,15 @@ class QuantumFeatureLayer(nn.Module):
         quantum_out = torch.stack(result).float()
         conditioning = self.output_projection(quantum_out.unsqueeze(0))
         
+        torch_out = torch_statevector_expvals(
+            angles[:1].detach().cpu(), self.quantum_weights.detach().cpu(),
+            self.num_qubits, self.num_layers,
+        )[0]
         return {
             "input_angles": angles[0].detach().cpu().numpy().tolist(),
             "quantum_measurements": quantum_out.detach().cpu().numpy().tolist(),
+            "torch_simulator_measurements": torch_out.numpy().tolist(),
+            "simulator_max_abs_difference": float((torch_out - quantum_out.detach().cpu()).abs().max()),
             "conditioning_vector_norm": conditioning.norm().item(),
             "circuit_info": self.qc.get_circuit_info(),
         }

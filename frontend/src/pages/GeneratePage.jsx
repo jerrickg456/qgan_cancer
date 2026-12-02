@@ -1,295 +1,295 @@
-import { useEffect, useState } from 'react';
-import { Sparkles, Download, Loader2, AlertTriangle, Zap, ArrowRight, CheckCircle2 } from 'lucide-react';
-import { generateImages, getModelStatus, trainDiffusion } from '../services/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Brain, CheckCircle2, Database, Dices, Layers, Loader2, RefreshCw, ScanSearch, Sparkles, Trash2, Wand2,
+} from 'lucide-react';
+import LightRays from '../components/reactbits/LightRays/LightRays';
+import Magnet from '../components/reactbits/Magnet/Magnet';
+import { Callout, ClassChip, EmptyState, Field, JobCard, PageHeader, Panel, Segmented, pct } from '../components/ui';
+import {
+  classifyGeneratedBatch, clearGenerated, deleteGenerated, errorMessage, generateBatch, generateImages, listGenerated,
+} from '../services/api';
+import { useAppState } from '../context/AppState';
 
-function DiffusionProcessDiagram({ modelStatus }) {
-  const quantumDiffusionReady = modelStatus?.diffusion?.quantum?.ready;
-  const benignGanReady = modelStatus?.gan?.quantum?.benign?.ready;
-  const malignantGanReady = modelStatus?.gan?.quantum?.malignant?.ready;
-  const pipelineReady = quantumDiffusionReady && benignGanReady && malignantGanReady;
+const ABLATIONS = [
+  { id: 'C', label: 'C · Quantum diffusion + GAN', short: 'C', mode: 'quantum', diffusion: true, gan: true },
+  { id: 'diffusion_quantum', label: 'Quantum diffusion only', short: 'Q-diff', mode: 'quantum', diffusion: true, gan: false },
+  { id: 'B', label: 'B · Classical diffusion + GAN', short: 'B', mode: 'classical', diffusion: true, gan: true },
+  { id: 'diffusion_classical', label: 'Classical diffusion only', short: 'C-diff', mode: 'classical', diffusion: true, gan: false },
+  { id: 'A', label: 'A · GAN only (noise → GAN)', short: 'A', mode: 'gan_only', diffusion: false, gan: true },
+];
+
+function readiness(status, ablation, className) {
+  return status?.ablations?.[ablation]?.ready?.[className] ?? false;
+}
+
+export default function GeneratePage() {
+  const navigate = useNavigate();
+  const { status, trackJob, version, refreshStatus } = useAppState();
+  const [ablation, setAblation] = useState('C');
+  const [classLabel, setClassLabel] = useState(1);
+  const [count, setCount] = useState(8);
+  const [sampler, setSampler] = useState('ddim');
+  const [steps, setSteps] = useState(50);
+  const [seed, setSeed] = useState('');
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const className = classLabel === 0 ? 'benign' : 'malignant';
+  const ready = readiness(status, ablation, className);
+
+  // Default to the first pipeline whose checkpoints are actually trained.
+  const [autoPicked, setAutoPicked] = useState(false);
+  useEffect(() => {
+    if (!status || autoPicked) return;
+    setAutoPicked(true);
+    if (!readiness(status, ablation, 'benign') && !readiness(status, ablation, 'malignant')) {
+      const first = ABLATIONS.find((a) => readiness(status, a.id, 'benign') && readiness(status, a.id, 'malignant'));
+      if (first) setAblation(first.id);
+    }
+  }, [status, autoPicked, ablation]);
+  const spec = ABLATIONS.find((a) => a.id === ablation);
+
+  const generate = async () => {
+    setLoading(true); setError(null);
+    try {
+      const { data } = await generateImages({
+        ablation, class_label: classLabel, num_images: count, sampling_method: sampler,
+        ddim_steps: steps, seed: seed === '' ? null : Number(seed), save: true,
+      });
+      setResult(data);
+      refreshStatus();
+    } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
+  };
 
   return (
-    <div className="glass-card p-6 text-center space-y-6">
-      <div className="flex items-center justify-center gap-2 mb-2">
-        <Zap size={20} className="text-accent-purple" />
-        <h3 className="text-sm font-semibold text-text-primary">Generation Pipeline</h3>
-      </div>
-      <div className="flex items-center justify-center gap-3 flex-wrap">
-        {[
-          { label: 'Random Noise z', color: '#94a3b8', sub: 'z ~ N(0,1)' },
-          { label: 'Quantum PQC', color: '#8b5cf6', sub: 'PennyLane circuit' },
-          { label: 'DDPM Denoise', color: '#3b82f6', sub: 'T timesteps' },
-          { label: 'GAN Refine', color: '#10b981', sub: 'ResNet refiner' },
-          { label: 'Synthetic Image', color: '#b66b09', sub: '64 × 64 output' },
-        ].map((step, i) => (
-          <div key={i} className="flex items-center gap-3">
-            <div className="flex flex-col items-center gap-1 animate-fade-in" style={{ animationDelay: `${i * 150}ms` }}>
-              <div className="px-3 py-2 rounded-lg border text-xs font-medium"
-                style={{ borderColor: `${step.color}40`, color: step.color, background: `${step.color}10` }}>
-                {step.label}
+    <div className="fade-in space-y-6">
+      <PageHeader
+        eyebrow="Synthesis"
+        title="Generate synthetic histopathology"
+        description="Sample the trained, class-conditioned diffusion model (quantum or classical conditioning), optionally refine with the class-specific GAN, and save every image with a JSON provenance sidecar so it can be used to train the classifier."
+      />
+
+      <div className="grid gap-6 xl:grid-cols-[400px_1fr]">
+        <Panel title="Sampler" subtitle="One-off generation · saved to the gallery" icon={Wand2}>
+          <div className="space-y-4">
+            <Field label="Pipeline (ablation)">
+              <select className="select" value={ablation} onChange={(e) => setAblation(e.target.value)}>
+                {ABLATIONS.map((a) => {
+                  const ok = readiness(status, a.id, 'benign') || readiness(status, a.id, 'malignant');
+                  return <option key={a.id} value={a.id}>{a.label}{ok ? '' : ' — not trained'}</option>;
+                })}
+              </select>
+            </Field>
+            <Field label="Class to synthesise">
+              <Segmented value={classLabel} onChange={setClassLabel} options={[{ value: 0, label: 'Benign' }, { value: 1, label: 'Malignant' }]} />
+            </Field>
+            <Field label={`Images: ${count}`}>
+              <input type="range" min={1} max={16} value={count} onChange={(e) => setCount(Number(e.target.value))} />
+            </Field>
+            {spec?.diffusion && (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Sampler">
+                  <select className="select" value={sampler} onChange={(e) => setSampler(e.target.value)}>
+                    <option value="ddim">DDIM (fast)</option>
+                    <option value="ddpm">DDPM (1000 steps)</option>
+                  </select>
+                </Field>
+                <Field label="DDIM steps">
+                  <input className="input mono" type="number" min={5} max={1000} value={steps} disabled={sampler !== 'ddim'} onChange={(e) => setSteps(Number(e.target.value))} />
+                </Field>
               </div>
-              <span className="text-[9px] text-text-muted">{step.sub}</span>
-            </div>
-            {i < 4 && <ArrowRight size={12} className="text-text-muted flex-shrink-0" />}
+            )}
+            <Field label="Seed (optional)" hint="Blank = random. Same seed reproduces the same images.">
+              <div className="flex gap-2">
+                <input className="input mono" placeholder="random" value={seed} onChange={(e) => setSeed(e.target.value.replace(/[^0-9]/g, ''))} />
+                <button className="icon-btn shrink-0" title="Random seed" onClick={() => setSeed(String(Math.floor(Math.random() * 1e6)))}><Dices size={15} /></button>
+              </div>
+            </Field>
+            {!ready && status && (
+              <Callout tone="warn">The {className} checkpoints for this pipeline are not trained yet. Train them on the Training page.</Callout>
+            )}
+            <Magnet padding={40} magnetStrength={6} disabled={loading || !ready}>
+              <button className="btn btn-primary w-full" onClick={generate} disabled={loading || (!ready && !!status)}>
+                {loading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                {loading ? 'Denoising…' : `Generate ${count} ${className} image${count > 1 ? 's' : ''}`}
+              </button>
+            </Magnet>
           </div>
-        ))}
-      </div>
-      <div className={`p-4 rounded-xl border ${pipelineReady ? 'bg-accent-emerald/5 border-accent-emerald/20' : 'bg-accent-amber/5 border-accent-amber/20'}`}>
-        <div className="flex items-start gap-2">
-          {pipelineReady
-            ? <CheckCircle2 size={16} className="text-accent-emerald mt-0.5 flex-shrink-0" />
-            : <AlertTriangle size={16} className="text-accent-amber mt-0.5 flex-shrink-0" />}
-          <div className="text-left">
-            <p className={`text-sm font-medium ${pipelineReady ? 'text-accent-emerald' : 'text-accent-amber'}`}>
-              {pipelineReady ? 'Quantum pipeline ready' : 'Training checkpoints are incomplete'}
-            </p>
-            <p className="text-xs text-text-muted mt-1">
-              {pipelineReady
-                ? 'The trained diffusion model and both class-specific GAN refiners are available on this system.'
-                : 'Generation is enabled only for combinations with validated local checkpoints.'}
-            </p>
+        </Panel>
+
+        <Panel title="Output" subtitle={result ? `${result.num_generated} × ${result.class} · ${result.config.ablation_name} · ${result.config.sampling_method.toUpperCase()}${result.config.sampling_method === 'ddim' ? ` ${result.config.ddim_steps} steps` : ''}` : 'Generated images appear here'} pad>
+          <div className="relative">
+            {loading && (
+              <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-2xl opacity-70">
+                <LightRays raysOrigin="top-center" raysColor="#a78bfa" raysSpeed={1.4} lightSpread={0.9} rayLength={1.6} />
+              </div>
+            )}
+            {error && <Callout tone="error" className="relative z-10 mb-4">{error}</Callout>}
+            {!result && !loading && !error && (
+              <EmptyState icon={Sparkles} title="No images yet">Pick a pipeline and class, then press Generate. Images are 64 × 64 like the training data.</EmptyState>
+            )}
+            {loading && !result && <div className="grid h-64 place-items-center text-sm text-[var(--color-text-dim)]">Running reverse diffusion on the GPU…</div>}
+            {result && (
+              <div className="relative z-10">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {result.images.map((src, i) => {
+                    const saved = result.saved?.[i];
+                    return (
+                      <div key={src.slice(-40) + i} className="img-tile aspect-square">
+                        <img src={src} alt={`Synthetic ${result.class} ${i + 1}`} className="pixelated" />
+                        {saved && (
+                          <div className="tile-actions">
+                            <button className="btn btn-ghost btn-sm" title="Classify this image" onClick={() => navigate('/classify', { state: { path: saved.path, preview: saved.url, label: result.class } })}><ScanSearch size={12} /></button>
+                            <button className="btn btn-ghost btn-sm" title="Explain with Grad-CAM" onClick={() => navigate('/explain', { state: { path: saved.path, preview: saved.url, label: result.class } })}><Brain size={12} /></button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="mt-3 text-[11px] text-[var(--color-text-faint)]">
+                  Saved to <span className="mono">data/generated/{result.ablation}/{result.class}/</span> · diffusion {result.config.diffusion_checkpoint || '—'} · GAN {result.config.gan_checkpoint || '—'}. {result.disclaimer}
+                </p>
+              </div>
+            )}
           </div>
-        </div>
+        </Panel>
       </div>
+
+      <BatchBuilder status={status} trackJob={trackJob} />
+      <Gallery version={version} onChanged={refreshStatus} />
     </div>
   );
 }
 
-export default function GeneratePage() {
-  const [classLabel, setClassLabel] = useState(0);
-  const [numImages, setNumImages] = useState(4);
-  const [useQuantum, setUseQuantum] = useState(true);
-  const [useDiffusion, setUseDiffusion] = useState(true);
-  const [useGan, setUseGan] = useState(true);
-  const [samplingMethod, setSamplingMethod] = useState('ddim');
-  const [seed, setSeed] = useState('');
-  const [images, setImages] = useState([]);
-  const [generating, setGenerating] = useState(false);
-  const [training, setTraining] = useState(false);
-  const [trainEpochs, setTrainEpochs] = useState(20);
-  const [error, setError] = useState(null);
-  const [result, setResult] = useState(null);
-  const [modelsUntrained, setModelsUntrained] = useState(null);
-  const [modelStatus, setModelStatus] = useState(null);
-
-  const refreshModelStatus = async () => {
-    try {
-      const response = await getModelStatus();
-      setModelStatus(response.data);
-    } catch {
-      setModelStatus(null);
-    }
-  };
-
+function BatchBuilder({ status, trackJob }) {
+  const [ablation, setAblation] = useState('C');
+  const [autoPicked, setAutoPicked] = useState(false);
   useEffect(() => {
-    refreshModelStatus();
-  }, []);
-
-  const className = classLabel === 0 ? 'benign' : 'malignant';
-  const conditioningMode = useQuantum ? 'quantum' : 'classical';
-  const ganMode = useDiffusion ? conditioningMode : 'gan_only';
-  const diffusionReady = !useDiffusion || modelStatus?.diffusion?.[conditioningMode]?.ready;
-  const ganReady = !useGan || modelStatus?.gan?.[ganMode]?.[className]?.ready;
-  const configurationReady = Boolean(
-    modelStatus && (useDiffusion || useGan) && diffusionReady && ganReady
+    if (!status || autoPicked) return;
+    setAutoPicked(true);
+    if (!(readiness(status, 'C', 'benign') && readiness(status, 'C', 'malignant'))) {
+      const first = ABLATIONS.find((a) => readiness(status, a.id, 'benign') && readiness(status, a.id, 'malignant'));
+      if (first) setAblation(first.id);
+    }
+  }, [status, autoPicked]);
+  const [perClass, setPerClass] = useState(200);
+  const [steps, setSteps] = useState(50);
+  const [job, setJob] = useState(null);
+  const [error, setError] = useState(null);
+  const counts = status?.synthetic_counts?.[ablation] || { benign: 0, malignant: 0 };
+  const readyBoth = readiness(status, ablation, 'benign') && readiness(status, ablation, 'malignant');
+  const start = async () => {
+    setError(null);
+    try {
+      const { data } = await generateBatch({ ablation, per_class: perClass, ddim_steps: steps, seed: Date.now() % 1e6, batch_size: 8 });
+      trackJob(data.job); setJob(data.job);
+    } catch (e) { setError(errorMessage(e)); }
+  };
+  return (
+    <Panel title="Build a synthetic training set" subtitle="Generate a balanced benign + malignant batch for classifier regimes C3 (classical, B) and C4 (quantum, C)" icon={Database}>
+      <div className="grid gap-4 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
+        <Field label="Pipeline">
+          <select className="select" value={ablation} onChange={(e) => setAblation(e.target.value)}>
+            {ABLATIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+          </select>
+        </Field>
+        <Field label={`Images per class: ${perClass}`}>
+          <input type="range" min={10} max={1000} step={10} value={perClass} onChange={(e) => setPerClass(Number(e.target.value))} />
+        </Field>
+        <Field label="DDIM steps" hint="Fewer steps = faster, slightly lower fidelity">
+          <input className="input mono" type="number" min={10} max={250} value={steps} onChange={(e) => setSteps(Number(e.target.value))} />
+        </Field>
+        <button className="btn btn-primary" onClick={start} disabled={!readyBoth && !!status}><Layers size={15} /> Generate {perClass * 2} images</button>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-dim)]">
+        Currently saved for {ablation}: <ClassChip name="benign" /> <span className="mono">{counts.benign}</span> <ClassChip name="malignant" /> <span className="mono">{counts.malignant}</span>
+        {!readyBoth && status && <span className="chip chip-warn">needs trained benign + malignant checkpoints</span>}
+      </div>
+      {error && <Callout tone="error" className="mt-4">{error}</Callout>}
+      {job && <div className="mt-4"><JobCard job={job} /></div>}
+    </Panel>
   );
+}
 
-  const handleGenerate = async () => {
-    setGenerating(true); setError(null);
-    try {
-      const resp = await generateImages({
-        class_label: classLabel, num_images: numImages,
-        use_quantum: useQuantum, use_diffusion: useDiffusion,
-        use_gan: useGan, sampling_method: samplingMethod,
-        seed: seed ? parseInt(seed) : null,
-      });
-      setImages(resp.data.images);
-      setResult(resp.data);
-      // Check if models were trained
-      setModelsUntrained(resp.data.models_untrained);
-      refreshModelStatus();
-    } catch (e) {
-      setError(e.response?.data?.detail || 'Generation failed. Ensure backend is running and models are trained.');
-    }
-    setGenerating(false);
-  };
+function Gallery({ version, onChanged }) {
+  const navigate = useNavigate();
+  const [ablation, setAblation] = useState('C');
+  const [cls, setCls] = useState('');
+  const [data, setData] = useState(null);
+  const [limit, setLimit] = useState(48);
+  const [error, setError] = useState(null);
+  const [check, setCheck] = useState(null);
+  const [checking, setChecking] = useState(false);
 
-  const handleTrainDiffusion = async () => {
-    setTraining(true); setError(null);
-    try {
-      await trainDiffusion({ epochs: trainEpochs, use_quantum: useQuantum });
-      setError(null);
-    } catch (e) {
-      setError(e.response?.data?.detail || 'Training failed');
-    }
-    setTraining(false);
-  };
+  const load = useCallback(() => {
+    listGenerated({ ablation, class: cls || undefined, limit })
+      .then(({ data: d }) => { setData(d); setError(null); })
+      .catch((e) => setError(errorMessage(e)));
+  }, [ablation, cls, limit]);
+  useEffect(load, [load, version]);
 
-  const handleDownload = (imgSrc, idx) => {
-    const a = document.createElement('a');
-    a.href = imgSrc;
-    a.download = `synthetic_${result?.class || 'image'}_${idx}.png`;
-    a.click();
+  const remove = async (img) => {
+    await deleteGenerated(img.ablation, img.class, img.name).catch((e) => setError(errorMessage(e)));
+    load(); onChanged();
   };
+  const clearAll = async () => {
+    if (!window.confirm(`Delete every saved ${cls || 'benign and malignant'} image for ablation ${ablation}? This cannot be undone.`)) return;
+    await clearGenerated(ablation, cls || undefined).catch((e) => setError(errorMessage(e)));
+    load(); onChanged();
+  };
+  const runCheck = async () => {
+    setChecking(true); setCheck(null);
+    try { const { data: d } = await classifyGeneratedBatch({ ablation, limit: 64 }); setCheck(d); }
+    catch (e) { setError(errorMessage(e)); } finally { setChecking(false); }
+  };
+  const predictions = useMemo(() => Object.fromEntries((check?.rows || []).map((r) => [r.url, r])), [check]);
+  const counts = data?.counts?.[ablation];
 
   return (
-    <div className="space-y-6">
-      <div className="animate-fade-in">
-        <h1 className="text-3xl font-bold gradient-text">Generate</h1>
-        <p className="text-text-secondary mt-1">Generate synthetic breast histopathology images</p>
+    <Panel
+      title="Synthetic gallery"
+      subtitle={counts ? `${counts.benign} benign · ${counts.malignant} malignant saved for ${ablation}` : 'Saved synthetic images'}
+      icon={Sparkles}
+      actions={<>
+        <button className="btn btn-ghost btn-sm" onClick={load}><RefreshCw size={13} /></button>
+        <button className="btn btn-ghost btn-sm" onClick={runCheck} disabled={checking || !data?.total}>{checking ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Label check</button>
+        <button className="btn btn-danger btn-sm" onClick={clearAll} disabled={!data?.total}><Trash2 size={13} /> Clear</button>
+      </>}
+    >
+      <div className="mb-4 flex flex-wrap gap-3">
+        <Segmented value={ablation} onChange={(v) => { setAblation(v); setCheck(null); }} options={ABLATIONS.map((a) => ({ value: a.id, label: a.short }))} />
+        <Segmented value={cls} onChange={setCls} options={[{ value: '', label: 'Both' }, { value: 'benign', label: 'Benign' }, { value: 'malignant', label: 'Malignant' }]} />
       </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Controls */}
-        <div className="space-y-4">
-          {/* Generation Controls */}
-          <div className="glass-card p-6 space-y-4 animate-fade-in">
-            <h2 className="text-sm font-semibold text-text-primary flex items-center gap-2"><Sparkles size={16} /> Generation Controls</h2>
-
-            <div>
-              <label className="text-xs text-text-secondary mb-1 block">Class</label>
-              <select value={classLabel} onChange={e => setClassLabel(parseInt(e.target.value))}
-                className="w-full bg-navy-800 border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:border-accent-blue focus:outline-none">
-                <option value={0}>Benign</option>
-                <option value={1}>Malignant</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs text-text-secondary mb-1 block">Number of Images</label>
-              <input type="number" min={1} max={16} value={numImages} onChange={e => setNumImages(parseInt(e.target.value))}
-                className="w-full bg-navy-800 border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:border-accent-blue focus:outline-none" />
-            </div>
-
-            <div>
-              <label className="text-xs text-text-secondary mb-1 block">Sampling Method</label>
-              <select value={samplingMethod} onChange={e => setSamplingMethod(e.target.value)}
-                className="w-full bg-navy-800 border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:border-accent-blue focus:outline-none">
-                <option value="ddim">DDIM (Faster)</option>
-                <option value="ddpm">DDPM (1,000 steps)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs text-text-secondary mb-1 block">Seed (optional)</label>
-              <input type="text" value={seed} onChange={e => setSeed(e.target.value)} placeholder="Random"
-                className="w-full bg-navy-800 border border-border rounded-lg px-3 py-2 text-sm text-text-primary placeholder-text-muted focus:border-accent-blue focus:outline-none" />
-            </div>
-
-            {/* Toggles */}
-            <div className="space-y-2">
-              {[
-                { label: 'Quantum Conditioning', state: useQuantum, setter: setUseQuantum, color: '#8b5cf6' },
-                { label: 'Diffusion (DDPM)', state: useDiffusion, setter: setUseDiffusion, color: '#3b82f6' },
-                { label: 'GAN Refinement', state: useGan, setter: setUseGan, color: '#06b6d4' },
-              ].map(({ label, state, setter, color }) => (
-                <label key={label} className="flex items-center justify-between cursor-pointer p-2 rounded-lg hover:bg-navy-900">
-                  <span className="text-sm text-text-secondary">{label}</span>
-                  <div className="w-10 h-5 rounded-full transition-all relative cursor-pointer"
-                    style={{ background: state ? `${color}40` : '#d7dde5' }}
-                    onClick={() => setter(!state)}>
-                    <div className="w-4 h-4 rounded-full absolute top-0.5 transition-all"
-                      style={{
-                        background: state ? color : '#64748b',
-                        left: state ? '20px' : '2px',
-                      }} />
-                  </div>
-                </label>
-              ))}
-            </div>
-
-            {!configurationReady && (
-              <p className="text-xs text-accent-amber leading-relaxed">
-                {!modelStatus
-                  ? 'Checking local model checkpoints…'
-                  : 'This model combination has not been trained. Select Quantum + Diffusion, with optional GAN refinement.'}
-              </p>
-            )}
-
-            <button onClick={handleGenerate} disabled={generating || !configurationReady} className="btn-primary w-full flex items-center justify-center gap-2">
-              {generating ? <><Loader2 size={16} className="animate-spin" /> Generating...</> : <><Sparkles size={16} /> Generate Images</>}
-            </button>
-          </div>
-
-          {/* Training */}
-          <div className="glass-card p-6 space-y-4 animate-fade-in" style={{ animationDelay: '100ms' }}>
-            <h2 className="text-sm font-semibold text-text-primary flex items-center gap-2">
-              <Zap size={16} className="text-accent-blue" /> Train Diffusion Model
-            </h2>
-            <p className="text-xs text-text-muted">Train on BreakHis dataset with quantum conditioning</p>
-            <div>
-              <label className="text-xs text-text-secondary mb-1 block">Epochs</label>
-              <input type="number" min={1} max={100} value={trainEpochs} onChange={e => setTrainEpochs(parseInt(e.target.value))}
-                className="w-full bg-navy-800 border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:border-accent-blue focus:outline-none" />
-            </div>
-            <button onClick={handleTrainDiffusion} disabled={training} className="btn-secondary w-full flex items-center justify-center gap-2">
-              {training ? <><Loader2 size={16} className="animate-spin" /> Starting...</> : 'Start Training'}
-            </button>
-          </div>
-        </div>
-
-        {/* Gallery */}
-        <div className="lg:col-span-2">
-          {error && (
-            <div className="glass-card p-4 border-accent-rose/30 mb-4 animate-fade-in">
-              <p className="text-sm text-accent-rose">{error}</p>
-            </div>
-          )}
-
-          {result && (
-            <div className="glass-card p-4 mb-4 border-accent-emerald/20 animate-fade-in">
-              <div className="flex items-center gap-4 text-xs text-text-muted">
-                <span>Class: <strong className={result.class === 'benign' ? 'text-accent-emerald' : 'text-accent-rose'}>{result.class}</strong></span>
-                <span>Quantum: {result.config?.quantum ? '✓' : '✗'}</span>
-                <span>Diffusion: {result.config?.diffusion ? '✓' : '✗'}</span>
-                <span>GAN: {result.config?.gan ? '✓' : '✗'}</span>
-              </div>
-              <p className="text-[10px] text-accent-amber mt-2">{result.disclaimer}</p>
-            </div>
-          )}
-
-          {modelsUntrained && (
-            <div className="mb-4">
-              <div className="glass-card p-4 border-accent-amber/30 animate-fade-in">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle size={16} className="text-accent-amber mt-0.5 flex-shrink-0" />
-                  <div>
-                    <p className="text-sm font-medium text-accent-amber">Untrained Model Output</p>
-                    <p className="text-xs text-text-muted mt-1">
-                      The images below are from an untrained model and appear as noise. This is expected behavior —
-                      the model needs to be trained on the BreakHis dataset first. The quantum circuit IS executing
-                      and producing conditioning vectors, but the diffusion UNet hasn't learned to denoise yet.
-                    </p>
-                  </div>
-                </div>
+      {error && <Callout tone="error" className="mb-4">{error}</Callout>}
+      {check && (
+        <Callout tone={check.agreement >= 0.7 ? 'ok' : 'warn'} className="mb-4" title={`Classifier ${check.regime} agrees with the generated label on ${pct(check.agreement)} of ${check.rows.length} images`}>
+          Benign {check.per_class.benign.agree}/{check.per_class.benign.total} · malignant {check.per_class.malignant.agree}/{check.per_class.malignant.total}. {check.note}
+        </Callout>
+      )}
+      {data && data.images.length === 0 && <EmptyState icon={Sparkles} title="Nothing saved for this pipeline yet">Use the sampler or the batch builder above.</EmptyState>}
+      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-8 2xl:grid-cols-10">
+        {data?.images.map((img) => {
+          const p = predictions[img.url];
+          return (
+            <div key={img.url} className="img-tile aspect-square" title={`${img.class} · ${img.name}`}>
+              <img src={img.url} alt={`Synthetic ${img.class}`} className="pixelated" loading="lazy" />
+              <span className={`absolute left-1.5 top-1.5 h-2 w-2 rounded-full ${img.class === 'malignant' ? 'bg-rose-400' : 'bg-emerald-400'}`} />
+              {p && <span className={`absolute right-1 top-1 rounded-md px-1 text-[9px] font-bold ${p.agree ? 'bg-emerald-500/80' : 'bg-rose-500/80'} text-white`}>{p.predicted[0]} {Math.round(p.confidence * 100)}</span>}
+              <div className="tile-actions">
+                <button className="btn btn-ghost btn-sm !px-1.5" title="Classify" onClick={() => navigate('/classify', { state: { path: img.path, preview: img.url, label: img.class } })}><ScanSearch size={11} /></button>
+                <button className="btn btn-ghost btn-sm !px-1.5" title="Grad-CAM" onClick={() => navigate('/explain', { state: { path: img.path, preview: img.url, label: img.class } })}><Brain size={11} /></button>
+                <button className="btn btn-danger btn-sm !px-1.5" title="Delete" onClick={() => remove(img)}><Trash2 size={11} /></button>
               </div>
             </div>
-          )}
-
-          <div className="glass-card p-6 animate-fade-in" style={{ animationDelay: '100ms' }}>
-            <h2 className="text-sm font-semibold text-text-primary mb-4">Generated Gallery</h2>
-            {images.length > 0 ? (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 stagger-children">
-                {images.map((img, i) => (
-                  <div key={i} className="rounded-xl overflow-hidden border border-border group relative animate-scale-in"
-                    style={{ animationDelay: `${i * 100}ms` }}>
-                    <img src={img} alt={`Synthetic ${i}`} className="w-full aspect-square object-cover" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-navy-950/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-center pb-2 gap-2">
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-accent-amber/20 text-accent-amber font-medium">SYNTHETIC</span>
-                      <button onClick={() => handleDownload(img, i)}
-                        className="p-1 rounded bg-white/10 hover:bg-white/20 transition-colors">
-                        <Download size={12} className="text-white" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <DiffusionProcessDiagram modelStatus={modelStatus} />
-            )}
-          </div>
-        </div>
+          );
+        })}
       </div>
-    </div>
+      {data && data.total > data.images.length && (
+        <div className="mt-4 text-center"><button className="btn btn-ghost btn-sm" onClick={() => setLimit((l) => l + 48)}>Show more ({data.total - data.images.length} remaining)</button></div>
+      )}
+    </Panel>
   );
 }

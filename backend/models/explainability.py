@@ -50,8 +50,16 @@ class GradCAM:
         def backward_hook(module, grad_input, grad_output):
             self.gradients = grad_output[0].detach()
         
-        self.target_layer.register_forward_hook(forward_hook)
-        self.target_layer.register_full_backward_hook(backward_hook)
+        self._handles = [
+            self.target_layer.register_forward_hook(forward_hook),
+            self.target_layer.register_full_backward_hook(backward_hook),
+        ]
+
+    def remove_hooks(self) -> None:
+        """Detach hooks so a cached, shared model does not accumulate them."""
+        for handle in getattr(self, "_handles", []):
+            handle.remove()
+        self._handles = []
     
     def generate(
         self,
@@ -82,7 +90,7 @@ class GradCAM:
         
         # Backward pass for target class
         self.model.zero_grad()
-        logits[0, target_class].backward(retain_graph=True)
+        logits[0, target_class].backward()
         
         # Compute Grad-CAM
         gradients = self.gradients[0]    # (C, H, W)

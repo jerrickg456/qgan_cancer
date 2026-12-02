@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1920, initial-scale=1" />
+<title>QDiff-GAN · video slides</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+<style>
+  :root { --ink:#151935; --dim:#4a5070; --faint:#7a809e; --line:rgba(40,48,110,.12); --violet:#6d28d9; --cyan:#0891b2; --pink:#db2777; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; }
+  body { font-family: Inter, system-ui, sans-serif; color: var(--ink); background:
+      radial-gradient(1200px 700px at 10% -10%, rgba(139,92,246,.16), transparent 60%),
+      radial-gradient(1000px 600px at 100% 0%, rgba(34,211,238,.13), transparent 60%),
+      radial-gradient(900px 700px at 50% 120%, rgba(244,114,182,.10), transparent 60%), #f5f6fb; }
+  body::after { content:""; position:fixed; inset:0; pointer-events:none;
+      background-image: linear-gradient(rgba(40,48,110,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(40,48,110,.045) 1px, transparent 1px);
+      background-size: 56px 56px; mask-image: radial-gradient(ellipse at 50% 0%, #000 35%, transparent 80%); }
+  .slide { display: none; position: absolute; inset: 0; padding: 120px 150px; }
+  .slide.on { display: block; }
+  .display { font-family: 'Space Grotesk', Inter, sans-serif; letter-spacing: -.03em; }
+  .eyebrow { font-size: 22px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--violet); }
+  .in { opacity: 0; transform: translateY(24px); animation: rise .9s cubic-bezier(.2,.8,.2,1) forwards; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  .grad { background: linear-gradient(90deg, #6d28d9, #0891b2 55%, #db2777); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card { background: rgba(255,255,255,.9); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 2px 4px rgba(20,25,60,.04), 0 30px 60px -36px rgba(20,25,60,.3); }
+  .chip { display:inline-flex; align-items:center; gap:10px; padding: 10px 20px; border-radius: 999px; font-weight: 600; font-size: 22px; border: 1px solid rgba(139,92,246,.35); background: rgba(139,92,246,.1); color: var(--violet); }
+  .mono { font-family: 'JetBrains Mono', monospace; }
+
+  /* Title */
+  #title.on { display:flex; flex-direction:column; justify-content:center; }
+  #title .logo { width: 120px; height: 120px; border-radius: 34px; display:grid; place-items:center; font-size: 60px; color:#fff;
+      background: linear-gradient(135deg, #8b5cf6, #6366f1 55%, #22d3ee); box-shadow: 0 30px 60px -20px rgba(139,92,246,.8); }
+  #title h1 { font-size: 150px; line-height: .95; margin-top: 44px; }
+  #title h2 { font-size: 54px; font-weight: 600; line-height: 1.15; margin-top: 30px; max-width: 1450px; color: var(--ink); }
+  #title p { font-size: 30px; color: var(--dim); margin-top: 34px; max-width: 1300px; line-height: 1.5; }
+
+  /* Problem */
+  #problem h1 { font-size: 84px; margin-top: 18px; }
+  #problem .stats { display:grid; grid-template-columns: repeat(3, 1fr); gap: 34px; margin-top: 56px; }
+  #problem .stat { padding: 36px 40px; }
+  #problem .stat b { display:block; font-family:'Space Grotesk'; font-size: 76px; letter-spacing:-.03em; }
+  #problem .stat span { font-size: 26px; color: var(--dim); line-height: 1.4; display:block; margin-top: 8px; }
+  #problem .qs { display:grid; grid-template-columns: repeat(4, 1fr); gap: 26px; margin-top: 44px; }
+  #problem .q { padding: 30px; font-size: 28px; font-weight: 600; line-height: 1.35; }
+  #problem .q i { font-style: normal; display:block; font-size: 46px; margin-bottom: 14px; }
+
+  /* Approach */
+  #approach h1 { font-size: 80px; margin-top: 18px; }
+  .flow { display:flex; align-items:stretch; gap: 0; margin-top: 70px; }
+  .step { flex: 1; padding: 34px 26px; text-align:center; position: relative; }
+  .step .ic { width: 84px; height: 84px; border-radius: 24px; margin: 0 auto 22px; display:grid; place-items:center; font-size: 42px; color:#fff; }
+  .step b { display:block; font-size: 30px; font-family:'Space Grotesk'; letter-spacing:-.02em; }
+  .step span { display:block; margin-top: 10px; font-size: 21px; color: var(--dim); line-height: 1.4; }
+  .arrow { width: 54px; display:grid; place-items:center; color: var(--faint); font-size: 40px; flex: 0 0 54px; }
+  .quantum { outline: 3px solid rgba(139,92,246,.55); outline-offset: 6px; }
+  .note { margin-top: 64px; display:flex; gap: 24px; flex-wrap: wrap; }
+  .disclaimer { position:absolute; left:150px; right:150px; bottom: 70px; font-size: 22px; color: var(--faint); }
+</style>
+</head>
+<body>
+
+<section class="slide" id="title">
+  <div class="logo in" style="animation-delay:.1s">🔬</div>
+  <h1 class="display in grad" style="animation-delay:.35s">QDiff-GAN</h1>
+  <h2 class="display in" style="animation-delay:.8s">Quantum-conditioned diffusion for synthetic breast histopathology and explainable diagnosis</h2>
+  <p class="in" style="animation-delay:1.4s">Final-year research project · BreakHis · 4-qubit parameterized quantum circuit · DDPM + GAN · EfficientNet-B0 · Grad-CAM</p>
+  <div class="disclaimer in" style="animation-delay:2s">Research software · quantum circuits simulated on classical hardware · not a medical device</div>
+</section>
+
+<section class="slide" id="problem">
+  <div class="eyebrow in">The problem</div>
+  <h1 class="display in" style="animation-delay:.2s">Medical AI is starved of good data</h1>
+  <div class="stats">
+    <div class="card stat in" style="animation-delay:10s"><b class="grad">Small</b><span>Pathology datasets are tiny and expensive to label by experts</span></div>
+    <div class="card stat in" style="animation-delay:12s"><b class="grad">Private</b><span>Patient images are protected and hard to share between hospitals</span></div>
+    <div class="card stat in" style="animation-delay:14.6s"><b class="grad">2.2 : 1</b><span>BreakHis malignant to benign imbalance (5,429 vs 2,480 images)</span></div>
+  </div>
+  <div class="qs">
+    <div class="card q in" style="animation-delay:25.4s"><i>🧫</i>Do synthetic images really look like tissue?</div>
+    <div class="card q in" style="animation-delay:28s"><i>🏷️</i>Do they keep the right diagnosis label?</div>
+    <div class="card q in" style="animation-delay:30.2s"><i>🔒</i>Do they secretly copy training patients?</div>
+    <div class="card q in" style="animation-delay:32.4s"><i>📈</i>Do they actually help a classifier?</div>
+  </div>
+</section>
+
+<section class="slide" id="approach">
+  <div class="eyebrow in">The approach</div>
+  <h1 class="display in" style="animation-delay:.2s">From real tissue to an honest test</h1>
+  <div class="flow">
+    <div class="card step in" style="animation-delay:2.5s"><div class="ic" style="background:#6366f1">🗂️</div><b>Patient split</b><span>81 patients, never shared across train / val / test</span></div>
+    <div class="arrow in" style="animation-delay:11.8s">→</div>
+    <div class="card step quantum in" style="animation-delay:11.8s"><div class="ic" style="background:linear-gradient(135deg,#8b5cf6,#22d3ee)">⚛️</div><b>4-qubit PQC</b><span>Latent + class → quantum circuit → conditioning vector</span></div>
+    <div class="arrow in" style="animation-delay:12.2s">→</div>
+    <div class="card step in" style="animation-delay:8s"><div class="ic" style="background:#0891b2">🌫️</div><b>Diffusion</b><span>DDPM denoises noise into 64×64 tissue images</span></div>
+    <div class="arrow in" style="animation-delay:22s">→</div>
+    <div class="card step in" style="animation-delay:22s"><div class="ic" style="background:#059669">✨</div><b>GAN refiner</b><span>Residual PatchGAN sharpens texture</span></div>
+    <div class="arrow in" style="animation-delay:24.3s">→</div>
+    <div class="card step in" style="animation-delay:24.3s"><div class="ic" style="background:#db2777">🩺</div><b>Classifier + Grad-CAM</b><span>EfficientNet-B0 measures diagnostic value</span></div>
+  </div>
+  <div class="note">
+    <span class="chip in" style="animation-delay:31.3s">⚖️ Classical twin of the circuit for a fair comparison</span>
+    <span class="chip in" style="animation-delay:33s">🧪 Synthetic data only ever added to training</span>
+  </div>
+</section>
+
+<script>
+  const id = new URLSearchParams(location.search).get('slide') || 'title';
+  document.getElementById(id).classList.add('on');
+</script>
+</body>
+</html>

@@ -48,7 +48,7 @@ class ExperimentLogger:
     all parameters, metrics, and system information.
     """
 
-    def __init__(self, log_dir: str, experiment_id: Optional[str] = None):
+    def __init__(self, log_dir: str, experiment_id: Optional[str] = None, resume: bool = False):
         self.log_dir = Path(log_dir)
         self.log_dir.mkdir(parents=True, exist_ok=True)
         
@@ -67,6 +67,16 @@ class ExperimentLogger:
             "history": [],
         }
         self._start_time = time.time()
+        existing = self.log_dir / f"{experiment_id}.json"
+        if resume and existing.is_file():
+            # Continue the per-epoch history of an interrupted / extended run.
+            try:
+                with open(existing, "r", encoding="utf-8") as handle:
+                    previous = json.load(handle)
+                self.data["history"] = previous.get("history", [])
+                self.data["start_time"] = previous.get("start_time", self.data["start_time"])
+            except (OSError, json.JSONDecodeError):
+                pass
         self.logger = setup_logger(
             f"exp.{experiment_id}",
             str(self.log_dir / f"{experiment_id}.log"),
@@ -98,6 +108,17 @@ class ExperimentLogger:
                 "time": time.time() - self._start_time,
             })
         self.logger.info(f"Metric {name}: {value}" + (f" (step {step})" if step else ""))
+        if step is not None:
+            self._save()
+
+    def _save(self) -> str:
+        """Persist the log so dashboards can plot curves while training runs."""
+        log_path = self.log_dir / f"{self.experiment_id}.json"
+        tmp = log_path.with_suffix(".json.tmp")
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(self.data, handle, indent=2, default=str)
+        tmp.replace(log_path)
+        return str(log_path)
     
     def log_metrics(self, metrics: dict, step: Optional[int] = None) -> None:
         """Log multiple metrics at once."""
@@ -110,9 +131,7 @@ class ExperimentLogger:
         self.data["status"] = status
         self.data["training_time_seconds"] = round(time.time() - self._start_time, 2)
         
-        log_path = self.log_dir / f"{self.experiment_id}.json"
-        with open(log_path, "w") as f:
-            json.dump(self.data, f, indent=2, default=str)
+        log_path = self._save()
         
         self.logger.info(f"Experiment {self.experiment_id} {status}. Saved to {log_path}")
         return str(log_path)

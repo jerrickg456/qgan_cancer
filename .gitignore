@@ -45,3 +45,6 @@ data/splits/
 .env.*
 !.env.example
 config.local.yaml
+
+# Video build intermediates (regenerate with presentation/*.py)
+presentation/build/

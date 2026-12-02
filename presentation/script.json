@@ -1,0 +1,84 @@
+{
+  "voice": "af_heart",
+  "speed": 1.17,
+  "scenes": [
+    {
+      "id": "01_title",
+      "kind": "slide",
+      "slide": "title",
+      "text": "This is Q-Diff GAN, a final-year research project that asks one question. Can a quantum-conditioned generative model create synthetic breast cancer tissue images that are realistic enough to help an A.I. make a diagnosis? In the next five minutes, I will explain the problem, and then walk through every feature of the system."
+    },
+    {
+      "id": "02_problem",
+      "kind": "slide",
+      "slide": "problem",
+      "text": "First, the problem. Breast cancer is diagnosed by pathologists examining stained tissue under a microscope, and deep learning can support that work. But medical image datasets are small, expensive to label, and protected for patient privacy. They are also imbalanced. In the Break-His dataset we use, malignant images outnumber benign ones by more than two to one. Synthetic data is a popular answer, but it raises hard questions. Do generated images really look like tissue? Do they keep the right diagnosis? Do they secretly copy training patients? And do they actually help a classifier? This project builds a pipeline to answer those questions honestly."
+    },
+    {
+      "id": "03_approach",
+      "kind": "slide",
+      "slide": "approach",
+      "text": "Here is the approach. Images are split by patient, so no patient ever appears in both training and testing. A denoising diffusion model learns to generate tissue images. It is steered by a four-qubit parameterized quantum circuit, simulated on classical hardware, which turns a random latent vector and the class label into a conditioning signal. A residual GAN then sharpens texture. An Efficient-Net classifier measures whether synthetic images improve benign versus malignant diagnosis, and Grad-Cam shows where it looks. A classical twin of the quantum circuit gives a fair comparison."
+    },
+    {
+      "id": "04_overview",
+      "kind": "app",
+      "page": "",
+      "text": "Now, the application. The Overview page shows the live state of the whole pipeline: the dataset, saved synthetic images, trained classifiers, and the GPU. The workflow checklist guides you from raw data to a classifier trained with synthetic images, and every long task runs as a background job that you can monitor from here."
+    },
+    {
+      "id": "05_dataset",
+      "kind": "app",
+      "page": "dataset",
+      "text": "The Dataset page analyses Break-His. Seven thousand nine hundred images, from eighty-one patients, across four magnifications. The charts show the class balance in each patient-level split, and the mix of magnifications and tumour subtypes. Below, a sample browser lets you shuffle through real tissue from any split."
+    },
+    {
+      "id": "06_quantum",
+      "kind": "app",
+      "page": "quantum",
+      "text": "The Quantum Circuit page shows the actual circuit. Angle encoding with R-Y gates, trainable R-Z and R-Y layers, and C-NOT entanglement, measured as Pauli-Z expectation values. Pressing execute runs the trained circuit for a chosen class and seed. You see the measured expectations, a Bloch sphere for each qubit, and the one hundred and twenty eight dimensional conditioning vector that steers the diffusion network."
+    },
+    {
+      "id": "07_generate",
+      "kind": "app",
+      "page": "generate",
+      "text": "On the Generate page, you choose a pipeline, a class, and a sampler. Here, I generate eight malignant images with quantum diffusion and GAN refinement. The model runs fifty denoising steps on the GPU, and within seconds, we get new tissue images that never existed before. Every image is saved with a record of the checkpoint, seed, and settings that produced it, and each one can be sent straight to classification or explanation."
+    },
+    {
+      "id": "08_gallery",
+      "kind": "app",
+      "page": "generate",
+      "text": "Further down, the batch builder creates a balanced synthetic training set, hundreds of images per class, as a background job. The gallery shows everything that has been saved, and the label check asks the real-data classifier whether each synthetic image is recognised as the class it was generated for."
+    },
+    {
+      "id": "09_training",
+      "kind": "app",
+      "page": "training",
+      "text": "The Training page trains every model from the browser. The quantum or classical diffusion model, the GAN refiners for each class, and the classifier in three regimes: real images only, real plus classical synthetic, and real plus quantum synthetic. Loss curves update live, and the sample timeline shows the generator learning, epoch by epoch."
+    },
+    {
+      "id": "10_classify",
+      "kind": "app",
+      "page": "classify",
+      "text": "The Classify page diagnoses an image from an upload, the synthetic gallery, or a real patient the model has never seen. Here, a held-out test image is classified, with its confidence and class probabilities. Compare runs the same image through every trained classifier, so the regimes can be judged side by side."
+    },
+    {
+      "id": "11_explain",
+      "kind": "app",
+      "page": "explain",
+      "text": "The Explain page uses Grad-Cam to show which regions drove the prediction, as a heatmap and an overlay. A language model then turns the heatmap statistics into a plain-language explanation. No image is ever sent to it, and it always reminds the user that this is research, not a diagnosis."
+    },
+    {
+      "id": "12_results",
+      "kind": "app",
+      "page": "results",
+      "text": "Finally, the Results page reports only measured numbers. The quantum generator went from pure noise in the prototype, with an F-I-D of four hundred and fifty-one, to realistic tissue with an F-I-D of seventy-eight, on par with the classical baseline, while the GAN-only baseline collapses. No synthetic image is a near-copy of a training patient. The classifiers reach about eighty-three percent test accuracy. Across repeated runs, synthetic images did not give a reliable improvement, which points to higher-resolution generation as the next step."
+    },
+    {
+      "id": "13_outro",
+      "kind": "app",
+      "page": "",
+      "text": "The whole interface works in both light and dark themes. Q-Diff GAN shows that a quantum-conditioned diffusion model can generate realistic, class-faithful tissue, and gives researchers an honest, reproducible way to test whether synthetic data really helps. Thank you for watching."
+    }
+  ]
+}
