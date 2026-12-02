@@ -116,6 +116,10 @@ class GANRefiner(nn.Module):
         features = self.res_blocks(features)
         refined = self.decoder(features)
         
+        if not getattr(self, "residual", True):
+            # GAN-only ablation: the input is pure noise, so the network is a
+            # full generator rather than a residual refiner.
+            return refined
         # Residual learning: add refinement to input
         # Weighted to allow gradual learning
         return torch.clamp(x + refined * 0.5, -1, 1)
@@ -170,6 +174,15 @@ class PatchGANDiscriminator(nn.Module):
 
 # --- Losses ---
 
+def _gram(features: torch.Tensor) -> torch.Tensor:
+    # Autocast would re-cast this matmul to fp16, where summing over H*W
+    # products overflows to inf/NaN; keep the Gram matrix in fp32.
+    with torch.autocast(device_type=features.device.type, enabled=False):
+        b, c, h, w = features.shape
+        flat = features.float().reshape(b, c, h * w) / (h * w) ** 0.5
+        return flat @ flat.transpose(1, 2) / c
+
+
 class PerceptualLoss(nn.Module):
     """
     VGG-based perceptual/feature loss.
@@ -178,8 +191,9 @@ class PerceptualLoss(nn.Module):
     Compares high-level features rather than pixel values.
     """
     
-    def __init__(self, layers: list[int] = None):
+    def __init__(self, layers: list[int] = None, mode: str = "gram"):
         super().__init__()
+        self.mode = mode
         
         if layers is None:
             layers = [3, 8, 15]  # relu1_2, relu2_2, relu3_3
@@ -215,8 +229,14 @@ class PerceptualLoss(nn.Module):
         
         for block in self.blocks:
             feat_x = block(feat_x)
-            feat_t = block(feat_t)
-            loss += F.l1_loss(feat_x, feat_t.detach())
+            with torch.no_grad():
+                feat_t = block(feat_t)
+            if self.mode == "gram":
+                # Unpaired images: match batch-level texture statistics (Gram
+                # matrices) rather than pixel-aligned features.
+                loss += F.l1_loss(_gram(feat_x).mean(0), _gram(feat_t).mean(0)) * 100.0
+            else:
+                loss += F.l1_loss(feat_x, feat_t)
         
         return loss
 
@@ -336,7 +356,11 @@ class RefinementGAN(nn.Module):
         loss_perc = self.perceptual_loss(refined, real_images)
         
         # Content preservation — refined should still resemble diffusion input
-        loss_content = self.content_loss(refined, diffusion_output)
+        # (not meaningful for the GAN-only ablation, whose input is noise).
+        if getattr(self.generator, "residual", True):
+            loss_content = self.content_loss(refined, diffusion_output)
+        else:
+            loss_content = torch.zeros((), device=refined.device)
         
         # Total generator loss
         total_loss = (

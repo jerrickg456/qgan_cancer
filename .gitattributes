@@ -1,4 +1,10 @@
+# Trained deployment checkpoints (Git LFS)
 checkpoints/classifier/C1/best.pt filter=lfs diff=lfs merge=lfs -text
-checkpoints/diffusion/quantum/best.pt filter=lfs diff=lfs merge=lfs -text
-checkpoints/gan/quantum/benign/latest.pt filter=lfs diff=lfs merge=lfs -text
-checkpoints/gan/quantum/malignant/latest.pt filter=lfs diff=lfs merge=lfs -text
+checkpoints/classifier/C3/best.pt filter=lfs diff=lfs merge=lfs -text
+checkpoints/classifier/C4/best.pt filter=lfs diff=lfs merge=lfs -text
+checkpoints/diffusion/quantum/latest.pt filter=lfs diff=lfs merge=lfs -text
+checkpoints/diffusion/classical/latest.pt filter=lfs diff=lfs merge=lfs -text
+checkpoints/gan/*/benign/latest.pt filter=lfs diff=lfs merge=lfs -text
+checkpoints/gan/*/malignant/latest.pt filter=lfs diff=lfs merge=lfs -text
+# Walkthrough video
+presentation/*.mp4 filter=lfs diff=lfs merge=lfs -text

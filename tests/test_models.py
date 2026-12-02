@@ -132,3 +132,66 @@ def test_generation_keeps_default_qubit_conditioner_on_cpu(config):
     )
     assert conditioning.device.type == device.type
     assert conditioning.shape == (1, config.conditioning_dim)
+
+
+def test_torch_simulator_matches_pennylane():
+    import math
+    from backend.models.quantum_layer import torch_statevector_expvals
+
+    torch.manual_seed(3)
+    layer = QuantumFeatureLayer(simulator="pennylane")
+    angles = (torch.rand(6, 4) * math.pi).requires_grad_(True)
+    reference = layer.measure(angles)
+    reference.sum().backward()
+    ref_grad = layer.quantum_weights.grad.clone()
+    layer.quantum_weights.grad = None
+    fast = torch_statevector_expvals(angles, layer.quantum_weights, 4, 2)
+    fast.sum().backward()
+    assert torch.allclose(fast, reference, atol=1e-5)
+    assert torch.allclose(layer.quantum_weights.grad, ref_grad, atol=1e-4)
+
+
+@pytest.mark.parametrize("prediction_type", ["eps", "v"])
+def test_ddpm_sampling_with_guidance(prediction_type):
+    ddpm = DDPM(
+        image_size=16, channels=[16, 32], conditioning_dim=8, num_timesteps=20,
+        use_gradient_checkpointing=False, prediction_type=prediction_type,
+        cond_drop_prob=0.5, beta_schedule="cosine",
+    )
+    ddpm.train()
+    loss = ddpm(torch.randn(2, 3, 16, 16), torch.randn(2, 8))
+    assert torch.isfinite(loss)
+    ddpm.eval()
+    for method in ("ddim", "ddpm"):
+        out = ddpm.sample(2, torch.randn(2, 8), method, ddim_steps=5, guidance_scale=2.0)
+        assert out.shape == (2, 3, 16, 16)
+        assert out.abs().max() <= 1.0
+
+
+def test_tensor_batches_augment_and_range():
+    from backend.data.tensor_cache import TensorBatches
+
+    images = torch.randint(0, 256, (10, 3, 8, 8), dtype=torch.uint8)
+    labels = torch.arange(10) % 2
+    batches = TensorBatches(images, labels, 4, torch.device("cpu"))
+    assert len(batches) == 2
+    x, y = next(iter(batches))
+    assert x.shape == (4, 3, 8, 8) and x.min() >= -1 and x.max() <= 1
+    assert y.shape == (4,)
+
+
+def test_gan_only_generator_is_not_residual():
+    gan = RefinementGAN(num_residual_blocks=1)
+    gan.generator.residual = False
+    x = torch.randn(1, 3, 16, 16)
+    assert gan(x).shape == x.shape
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="fp16 autocast overflow is a CUDA concern")
+def test_gan_texture_loss_is_finite_under_amp():
+    gan = RefinementGAN(num_residual_blocks=1).cuda()
+    x = torch.rand(4, 3, 64, 64, device="cuda") * 2 - 1
+    real = torch.rand(4, 3, 64, 64, device="cuda") * 2 - 1
+    with torch.autocast("cuda", dtype=torch.float16):
+        losses = gan.compute_generator_loss(x, real)
+    assert torch.isfinite(losses["total"])

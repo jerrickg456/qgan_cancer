@@ -40,6 +40,9 @@ quantum:
   backend: "default.qubit"
   interface: "torch"
   diff_method: "backprop"
+  # "torch": exact batched state-vector simulation of the same circuit (fast,
+  # verified against PennyLane in tests). "pennylane": PennyLane QNode.
+  simulator: "torch"
   force_float32: true
 
 conditioning:
@@ -51,13 +54,17 @@ diffusion:
   timesteps: 1000
   beta_start: 0.0001
   beta_end: 0.02
-  beta_schedule: "linear"
+  beta_schedule: "cosine"
+  prediction_type: "v"
+  cond_drop_prob: 0.1
+  guidance_scale: 3.0
   unet_channels: [64, 128, 128, 256]
   learning_rate: 0.0002
-  epochs: 50
-  batch_size: 2
-  gradient_accumulation_steps: 8
-  gradient_checkpointing: true
+  warmup_steps: 500
+  epochs: 120
+  batch_size: 32
+  gradient_accumulation_steps: 1
+  gradient_checkpointing: false
   ema_decay: 0.999
   sampling_method: "ddim"
   ddim_steps: 50
@@ -78,8 +85,8 @@ gan:
   beta1: 0.5
   beta2: 0.999
   epochs: 20
-  batch_size: 2
-  gradient_accumulation_steps: 8
+  batch_size: 16
+  gradient_accumulation_steps: 1
   spectral_norm: true
 
 classifier:
@@ -88,11 +95,11 @@ classifier:
   pretrained: true
   num_classes: 2
   input_size: 224
-  learning_rate: 0.0001
+  learning_rate: 0.0002
   weight_decay: 0.01
   scheduler: "cosine"
-  epochs: 30
-  batch_size: 8
+  epochs: 12
+  batch_size: 24
   gradient_accumulation_steps: 1
   early_stopping_patience: 5
   synthetic_ratio: 0.5

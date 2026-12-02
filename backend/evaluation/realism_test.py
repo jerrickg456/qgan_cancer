@@ -60,6 +60,7 @@ def run_realism_test(
     epochs: int = 10,
     batch_size: int = 16,
     device: torch.device = torch.device("cpu"),
+    seed: int = 0,
 ) -> dict:
     """
     Train and evaluate a realism classifier.
@@ -83,7 +84,8 @@ def run_realism_test(
         torch.ones(n_synth, dtype=torch.long),
     ])
     
-    # Train/test split (80/20)
+    # Train/test split (80/20), seeded so results are reproducible
+    torch.manual_seed(seed)
     n = len(images)
     perm = torch.randperm(n)
     split = int(n * 0.8)
@@ -98,7 +100,7 @@ def run_realism_test(
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
     
     train_dataset = TensorDataset(train_imgs, train_labels)
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, drop_last=True)
     
     model.train()
     for epoch in range(epochs):

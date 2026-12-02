@@ -420,12 +420,23 @@ class DDPM(nn.Module):
         beta_schedule: str = "linear",
         use_gradient_checkpointing: bool = True,
         device: torch.device = torch.device("cpu"),
+        prediction_type: str = "eps",
+        cond_drop_prob: float = 0.0,
     ):
         super().__init__()
         
+        if prediction_type not in ("eps", "v"):
+            raise ValueError("prediction_type must be 'eps' or 'v'")
         self.image_size = image_size
         self.in_channels = in_channels
         self.conditioning_dim = conditioning_dim
+        # "v" (velocity) prediction keeps the target well-scaled at every noise
+        # level, which fixes the colour/mean drift seen with eps-prediction at
+        # high t on small datasets.
+        self.prediction_type = prediction_type
+        # Probability of replacing the conditioning vector with zeros during
+        # training, enabling classifier-free guidance at sampling time.
+        self.cond_drop_prob = cond_drop_prob
         
         self.unet = LightweightUNet(
             in_channels=in_channels,
@@ -459,18 +470,43 @@ class DDPM(nn.Module):
         batch_size = x0.shape[0]
         device = x0.device
         
-        # Sample random timesteps
         t = torch.randint(0, self.num_timesteps, (batch_size,), device=device)
-        
-        # Add noise
         noisy, noise = self.scheduler.add_noise(x0, t)
         
-        # Predict noise
-        predicted_noise = self.unet(noisy, t, cond)
+        if cond is not None and self.training and self.cond_drop_prob > 0:
+            keep = (torch.rand(batch_size, 1, device=cond.device) >= self.cond_drop_prob).to(cond.dtype)
+            cond = cond * keep
         
-        # MSE loss
-        loss = F.mse_loss(predicted_noise, noise)
-        return loss
+        prediction = self.unet(noisy, t, cond)
+        if self.prediction_type == "v":
+            a = self.scheduler.sqrt_alpha_cumprod[t].view(-1, 1, 1, 1)
+            s = self.scheduler.sqrt_one_minus_alpha_cumprod[t].view(-1, 1, 1, 1)
+            target = a * noise - s * x0
+        else:
+            target = noise
+        return F.mse_loss(prediction.float(), target.float())
+    
+    def _eps_and_x0(self, model_output: torch.Tensor, x_t: torch.Tensor, t: int):
+        """Convert the network output at integer timestep ``t`` to (ε̂, x̂0)."""
+        a = self.scheduler.sqrt_alpha_cumprod[t]
+        s = self.scheduler.sqrt_one_minus_alpha_cumprod[t]
+        if self.prediction_type == "v":
+            x0 = a * x_t - s * model_output
+            eps = s * x_t + a * model_output
+        else:
+            eps = model_output
+            x0 = (x_t - s * eps) / a
+        return eps, x0
+    
+    def _guided_output(self, x, t_batch, cond, guidance_scale: float):
+        if cond is None or guidance_scale == 1.0:
+            return self.unet(x, t_batch, cond)
+        both = self.unet(
+            torch.cat([x, x]), torch.cat([t_batch, t_batch]),
+            torch.cat([cond, torch.zeros_like(cond)]),
+        )
+        conditional, unconditional = both.chunk(2)
+        return unconditional + guidance_scale * (conditional - unconditional)
     
     @torch.no_grad()
     def sample(
@@ -480,6 +516,7 @@ class DDPM(nn.Module):
         method: str = "ddpm",
         ddim_steps: int = 50,
         device: torch.device = torch.device("cpu"),
+        guidance_scale: float = 1.0,
     ) -> torch.Tensor:
         """
         Generate images via reverse diffusion.
@@ -495,26 +532,42 @@ class DDPM(nn.Module):
         """
         shape = (batch_size, self.in_channels, self.image_size, self.image_size)
         x = torch.randn(shape, device=device)
+        sched = self.scheduler
         
         if method == "ddpm":
-            for t in reversed(range(self.num_timesteps)):
+            timesteps = list(range(self.num_timesteps))[::-1]
+            for t in timesteps:
                 t_batch = torch.full((batch_size,), t, device=device, dtype=torch.long)
-                predicted_noise = self.unet(x, t_batch, cond)
-                x = self.scheduler.ddpm_step(predicted_noise, t, x)
-        
+                out = self._guided_output(x, t_batch, cond, guidance_scale)
+                eps, x0 = self._eps_and_x0(out, x, t)
+                x0 = x0.clamp(-1, 1)
+                if t > 0:
+                    # Posterior q(x_{t-1} | x_t, x0) with clipped x0 (Ho et al. 2020, eq. 7).
+                    a_prev = sched.alpha_cumprod_prev[t]
+                    a_t = sched.alpha_cumprod[t]
+                    beta = sched.betas[t]
+                    coef0 = beta * torch.sqrt(a_prev) / (1 - a_t)
+                    coeft = (1 - a_prev) * torch.sqrt(sched.alphas[t]) / (1 - a_t)
+                    mean = coef0 * x0 + coeft * x
+                    x = mean + torch.sqrt(sched.posterior_variance[t]) * torch.randn_like(x)
+                else:
+                    x = x0
         elif method == "ddim":
-            # DDIM uses fewer steps
             if ddim_steps < 1 or ddim_steps > self.num_timesteps:
                 raise ValueError("ddim_steps must be between 1 and num_timesteps")
-            step_size = max(1, self.num_timesteps // ddim_steps)
-            timesteps = list(range(0, self.num_timesteps, step_size))[::-1]
-            
+            # Evenly spaced timesteps that always include the final, noisiest step.
+            timesteps = torch.linspace(self.num_timesteps - 1, 0, ddim_steps).round().long().tolist()
+            timesteps = sorted(set(timesteps), reverse=True)
             for i, t in enumerate(timesteps):
                 t_batch = torch.full((batch_size,), t, device=device, dtype=torch.long)
-                predicted_noise = self.unet(x, t_batch, cond)
-                
+                out = self._guided_output(x, t_batch, cond, guidance_scale)
+                eps, x0 = self._eps_and_x0(out, x, t)
+                x0 = x0.clamp(-1, 1)
                 t_prev = timesteps[i + 1] if i + 1 < len(timesteps) else -1
-                x = self.scheduler.ddim_step(predicted_noise, t, t_prev, x)
+                a_prev = sched.alpha_cumprod[t_prev] if t_prev >= 0 else torch.ones((), device=device)
+                # Recompute ε from the clipped x0 for a consistent deterministic step.
+                eps = (x - torch.sqrt(sched.alpha_cumprod[t]) * x0) / torch.sqrt(1 - sched.alpha_cumprod[t])
+                x = torch.sqrt(a_prev) * x0 + torch.sqrt(1 - a_prev) * eps
         else:
             raise ValueError(f"Unknown sampling method: {method}")
         
@@ -530,4 +583,5 @@ class DDPM(nn.Module):
             "image_size": self.image_size,
             "num_timesteps": self.num_timesteps,
             "conditioning_dim": self.conditioning_dim,
+            "prediction_type": self.prediction_type,
         }

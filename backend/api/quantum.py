@@ -1,4 +1,6 @@
-"""Quantum circuit API endpoints."""
+"""Quantum circuit API — inspect and execute the 4-qubit PQC conditioner."""
+
+from __future__ import annotations
 
 import math
 from typing import Optional
@@ -7,6 +9,7 @@ import torch
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from backend.api import registry
 from backend.config import get_config
 from backend.models.quantum_utils import get_circuit_summary
 
@@ -16,88 +19,73 @@ router = APIRouter()
 class QuantumRunRequest(BaseModel):
     class_label: int = 0
     seed: Optional[int] = None
-    num_qubits: Optional[int] = None
-    num_layers: Optional[int] = None
+    use_trained: bool = True
 
 
 @router.get("/quantum/circuit")
-async def get_quantum_circuit():
-    """Get quantum circuit information and visualization."""
+def get_quantum_circuit():
+    """Circuit structure, gate counts and ASCII diagram."""
     config = get_config()
-    
-    circuit_info = get_circuit_summary(
-        num_qubits=config.num_qubits,
-        num_layers=config.quantum_layers,
-    )
-    
-    circuit_info["config"] = {
+    info = get_circuit_summary(num_qubits=config.num_qubits, num_layers=config.quantum_layers)
+    info["config"] = {
         "num_qubits": config.num_qubits,
         "num_layers": config.quantum_layers,
         "backend": config.quantum_backend,
+        "diff_method": config.quantum_diff_method,
         "enabled": config.quantum_enabled,
+        "conditioning_dim": config.conditioning_dim,
+        "latent_dim": config.latent_dim,
     }
-    
-    return circuit_info
+    info["trained_checkpoint"] = (
+        registry.to_project_relative(registry.diffusion_checkpoint("quantum"))
+        if registry.diffusion_checkpoint("quantum").is_file() else None
+    )
+    return info
 
 
 @router.post("/quantum/run")
-async def run_quantum_circuit(request: QuantumRunRequest):
+def run_quantum_circuit(request: QuantumRunRequest):
+    """Execute the PQC on PennyLane's simulator.
+
+    When a quantum diffusion checkpoint exists, the *trained* conditioner
+    (input projection, circuit weights and output projection learned jointly
+    with the DDPM) is used, so the measurements shown are the ones that
+    actually condition image generation.
     """
-    Actually execute the quantum circuit with real PennyLane simulation.
-    
-    Returns real quantum measurements, input angles, and conditioning vectors.
-    """
-    config = get_config()
-    
-    num_qubits = request.num_qubits or config.num_qubits
-    num_layers = request.num_layers or config.quantum_layers
-    
     from backend.models.quantum_layer import QuantumFeatureLayer
-    
-    # Build the quantum layer
-    quantum_layer = QuantumFeatureLayer(
-        latent_dim=config.latent_dim,
-        class_emb_dim=config.class_embedding_dim,
-        num_classes=config.num_classes,
-        num_qubits=num_qubits,
-        num_layers=num_layers,
-        conditioning_dim=config.conditioning_dim,
-    )
-    quantum_layer.eval()
-    
-    # Set seed for reproducibility
-    if request.seed is not None:
-        torch.manual_seed(request.seed)
-    
-    # Generate random latent vector
-    z = torch.randn(1, config.latent_dim)
-    labels = torch.tensor([request.class_label])
-    
-    # Run through quantum circuit and get intermediate features
-    with torch.no_grad():
-        features = quantum_layer.get_quantum_features(z, labels)
-        conditioning = quantum_layer(z, labels)
-    
-    # Get the raw quantum weights for display
-    weights = quantum_layer.quantum_weights.detach().cpu().numpy()
-    weight_info = []
-    for layer in range(num_layers):
-        layer_weights = {
-            "layer": layer,
-            "rz_params": weights[layer, :, 0].tolist(),
-            "ry_params": weights[layer, :, 1].tolist(),
-        }
-        weight_info.append(layer_weights)
-    
-    # Compute Bloch sphere coordinates from measurements
+
+    config = get_config()
+    layer, checkpoint = (None, None)
+    if request.use_trained:
+        layer, checkpoint = registry.get_trained_conditioner("quantum")
+    if layer is None:
+        layer = QuantumFeatureLayer(
+            latent_dim=config.latent_dim, class_emb_dim=config.class_embedding_dim,
+            num_classes=config.num_classes, num_qubits=config.num_qubits,
+            num_layers=config.quantum_layers, conditioning_dim=config.conditioning_dim,
+        ).eval()
+
+    generator = torch.Generator().manual_seed(request.seed) if request.seed is not None else None
+    z = torch.randn(1, config.latent_dim, generator=generator)
+    labels = torch.tensor([int(request.class_label)])
+
+    with registry._lock, torch.no_grad():
+        features = layer.get_quantum_features(z, labels)
+        conditioning = layer(z, labels)[0].cpu()
+        weights = layer.quantum_weights.detach().cpu().numpy()
+
+    weight_info = [{
+        "layer": index,
+        "rz_params": weights[index, :, 0].tolist(),
+        "ry_params": weights[index, :, 1].tolist(),
+    } for index in range(weights.shape[0])]
+
     measurements = features["quantum_measurements"]
-    bloch_spheres = []
+    bloch = []
     for i, z_exp in enumerate(measurements):
-        # z_exp = <Z> = cos(theta) where theta is polar angle
-        theta = math.acos(max(-1, min(1, z_exp)))
-        # phi is unknown from Z measurement alone, use angle input as proxy
-        phi = features["input_angles"][i] if i < len(features["input_angles"]) else 0
-        bloch_spheres.append({
+        theta = math.acos(max(-1.0, min(1.0, z_exp)))
+        phi = features["input_angles"][i] if i < len(features["input_angles"]) else 0.0
+        bloch.append({
             "qubit": i,
             "z_expectation": round(z_exp, 6),
             "theta": round(theta, 6),
@@ -106,22 +94,25 @@ async def run_quantum_circuit(request: QuantumRunRequest):
             "y": round(math.sin(theta) * math.sin(phi), 6),
             "z": round(math.cos(theta), 6),
         })
-    
+
     return {
         "status": "executed",
         "backend": config.quantum_backend,
-        "num_qubits": num_qubits,
-        "num_layers": num_layers,
-        "class_label": request.class_label,
-        "class_name": "benign" if request.class_label == 0 else "malignant",
+        "num_qubits": config.num_qubits,
+        "num_layers": config.quantum_layers,
+        "class_label": int(request.class_label),
+        "class_name": registry.CLASS_NAMES[int(request.class_label)],
+        "trained": checkpoint is not None,
+        "checkpoint": registry.to_project_relative(checkpoint) if checkpoint else None,
         "input_angles": [round(a, 6) for a in features["input_angles"]],
-        "quantum_measurements": [round(m, 6) for m in features["quantum_measurements"]],
-        "bloch_spheres": bloch_spheres,
+        "quantum_measurements": [round(m, 6) for m in measurements],
+        "bloch_spheres": bloch,
+        "conditioning_vector": [round(v, 5) for v in conditioning.tolist()],
         "conditioning_vector_norm": round(features["conditioning_vector_norm"], 6),
         "conditioning_dim": config.conditioning_dim,
         "quantum_weights": weight_info,
         "disclaimer": (
-            "Quantum circuit executed on PennyLane default.qubit simulator. "
-            "Real quantum computation via simulated parameterized quantum circuit."
+            "Executed on the PennyLane default.qubit simulator (classical hardware). "
+            "No quantum speedup or advantage is claimed."
         ),
     }

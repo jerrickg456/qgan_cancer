@@ -13,9 +13,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from dotenv import load_dotenv
 
 # Ensure project root is importable
 sys.path.insert(0, str(Path(__file__).parent.parent))
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 from backend.config import get_config, PROJECT_ROOT
 from backend.utils.seed import set_seed
@@ -28,6 +30,7 @@ from backend.api.classification import router as classification_router
 from backend.api.explainability import router as explainability_router
 from backend.api.experiments import router as experiments_router
 from backend.api.quantum import router as quantum_router
+from backend.api.jobs import router as jobs_router
 
 
 @asynccontextmanager
@@ -70,6 +73,9 @@ app.add_middleware(
 generated_dir = PROJECT_ROOT / "data" / "generated"
 generated_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/static/generated", StaticFiles(directory=str(generated_dir)), name="generated")
+samples_dir = PROJECT_ROOT / "results" / "samples"
+samples_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/static/samples", StaticFiles(directory=str(samples_dir)), name="samples")
 
 # Register API routers
 app.include_router(system_router, prefix="/api", tags=["System"])
@@ -79,8 +85,28 @@ app.include_router(classification_router, prefix="/api", tags=["Classification"]
 app.include_router(explainability_router, prefix="/api", tags=["Explainability"])
 app.include_router(experiments_router, prefix="/api", tags=["Experiments"])
 app.include_router(quantum_router, prefix="/api", tags=["Quantum"])
+app.include_router(jobs_router, prefix="/api", tags=["Jobs"])
+
+# Serve the built React dashboard (frontend/dist) when present, so
+# `uvicorn backend.main:app` alone gives the full app on http://127.0.0.1:8000.
+frontend_dist = PROJECT_ROOT / "frontend" / "dist"
+if (frontend_dist / "index.html").is_file():
+    from fastapi.responses import FileResponse
+
+    app.mount("/assets", StaticFiles(directory=str(frontend_dist / "assets")), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa(full_path: str):
+        if full_path.startswith(("api/", "static/", "docs", "openapi.json", "redoc")):
+            from fastapi import HTTPException
+
+            raise HTTPException(404)
+        candidate = (frontend_dist / full_path).resolve()
+        if full_path and candidate.is_file() and candidate.is_relative_to(frontend_dist.resolve()):
+            return FileResponse(candidate)
+        return FileResponse(frontend_dist / "index.html")
 
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("backend.main:app", host="127.0.0.1", port=8000)

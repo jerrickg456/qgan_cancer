@@ -39,8 +39,13 @@ def train_classifier(
     device: torch.device = torch.device("cpu"),
     logger: Optional[ExperimentLogger] = None,
     progress_callback: Optional[callable] = None,
+    batch_callback: Optional[callable] = None,
 ) -> dict:
-    """Train the classifier with early stopping."""
+    """Train the classifier with early stopping.
+
+    ``batch_callback(epoch, step, steps_per_epoch, loss)`` is invoked after every
+    batch; it may raise to abort training (used for dashboard cancellation).
+    """
     Path(checkpoint_dir).mkdir(parents=True, exist_ok=True)
     
     model = model.to(device).train()
@@ -85,6 +90,8 @@ def train_classifier(
             train_loss += loss.item() * gradient_accumulation_steps
             num_batches += 1
             pbar.set_postfix({"loss": f"{train_loss/num_batches:.4f}"})
+            if batch_callback:
+                batch_callback(epoch, step + 1, len(train_loader), train_loss / num_batches)
 
         if num_batches and num_batches % gradient_accumulation_steps:
             scaler.step(optimizer)

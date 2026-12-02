@@ -21,21 +21,21 @@ def build_commands(name: str) -> list[list[str]]:
             command("train_gan_refiner.py", "--mode", "gan_only", "--class-name", class_name)
             for class_name in ("benign", "malignant")
         ] + [
-            command("generate_images.py", "--ablation", "A", "--class-name", class_name)
+            command("generate_images.py", "--ablation", "A", "--class-name", class_name, "--num-images", "500")
             for class_name in ("benign", "malignant")
         ],
         "classical": [command("train_diffusion.py", "--conditioning", "classical")] + [
             command("train_gan_refiner.py", "--mode", "classical", "--class-name", class_name)
             for class_name in ("benign", "malignant")
         ] + [
-            command("generate_images.py", "--ablation", "B", "--class-name", class_name)
+            command("generate_images.py", "--ablation", "B", "--class-name", class_name, "--num-images", "500")
             for class_name in ("benign", "malignant")
         ],
         "quantum": [command("train_diffusion.py", "--conditioning", "quantum")] + [
             command("train_gan_refiner.py", "--mode", "quantum", "--class-name", class_name)
             for class_name in ("benign", "malignant")
         ] + [
-            command("generate_images.py", "--ablation", "C", "--class-name", class_name)
+            command("generate_images.py", "--ablation", "C", "--class-name", class_name, "--num-images", "500")
             for class_name in ("benign", "malignant")
         ],
         "classifiers": [

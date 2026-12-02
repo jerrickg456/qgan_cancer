@@ -4,7 +4,10 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#f5f6fb" />
+    <script>
+      try { var t = localStorage.getItem('qdiff-theme'); document.documentElement.dataset.theme = (t === 'dark' || t === 'light') ? t : 'light'; } catch (e) { document.documentElement.dataset.theme = 'light'; }
+    </script>
     <meta name="description" content="QDiff-GAN research workspace for quantum-conditioned breast histopathology synthesis, classification, and evaluation." />
     <title>QDiff-GAN | Histopathology Research Suite</title>
   </head>

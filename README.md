@@ -31,25 +31,67 @@ The repository is deliberately strict about research validity:
 - Empty experiments remain empty. No FID, KID, accuracy, or AUC values are fabricated.
 - Every generated PNG receives a JSON provenance sidecar.
 
-## Project status
+## Project status (v2)
+
+Every stage now runs end to end on a 4 GB RTX 3050 laptop GPU and is driven from the dashboard or the CLI.
 
 | Area | State | Evidence |
 |---|---:|---|
-| BreakHis discovery | ✅ Verified | 7,904 binary images discovered locally |
-| Patient-level split | ✅ Verified | 81 patients; zero cross-split overlap |
-| 64×64 preprocessing | ✅ Verified | Raw/processed QA grid generated and visually inspected |
-| Classical conditioning | ✅ Smoke-tested | `(2, 128)` fp32 conditioning and finite DDPM loss |
-| Quantum conditioning | ✅ Smoke-tested | 4-qubit PQC → `(2, 128)` fp32 projection and gradients |
-| DDPM / DDIM | ✅ Implemented | 1,000-step training schedule; configurable 50-step DDIM sampling |
-| GAN refiner | ✅ Implemented | Residual refiner, PatchGAN, LSGAN, VGG perceptual and L1 content loss |
-| EfficientNet + Grad-CAM | ✅ Implemented | 224×224 bicubic classifier boundary and last-conv explanations |
-| Evaluation suite | ✅ Implemented | FID, KID, realism classifier and nearest-neighbor novelty check |
-| Automated tests | ✅ Passing | `21 passed` in the current verification run |
-| Local GPU training | ✅ Completed | Quantum DDPM 15 epochs, class-specific GAN refiners 2 epochs, C1 classifier 5 epochs |
-| Classifier validation | ✅ Measured | Accuracy 82.73%, F1 87.95%, ROC-AUC 0.9163 on patient-disjoint validation data |
-| Generator convergence | ⚠️ Incomplete | 100-sample C run: FID 451.10, KID 0.5583; samples remain visibly noisy |
+| BreakHis discovery + patient split | ✅ Verified | 7,909 images, 81 patients, zero cross-split overlap |
+| Quantum conditioning | ✅ Verified | Exact batched PyTorch state-vector simulation of the PQC, matches PennyLane `default.qubit` to 3e-7 (values and gradients); 571 ms → 9 ms per batch |
+| Quantum diffusion (C) | ✅ Trained | 120 epochs, v-prediction, cosine schedule, EMA, classifier-free guidance |
+| Classical diffusion (B) | ✅ Trained | Identical budget and architecture (capacity-matched MLP conditioner) |
+| GAN refiners / GAN-only (A) | ✅ Trained | Class-specific; Gram-matrix VGG texture loss |
+| Class fidelity | ✅ Measured | Real-data classifier recognises the intended class of 84% of quantum samples (guidance 3.0; chance = 50%) |
+| Classifiers C1 / C3 / C4 | ✅ Measured | See results below |
+| Evaluation suite | ✅ Measured | FID, KID, linear-probe two-sample test, calibrated memorization check |
+| Automated tests | ✅ Passing | `34 passed` |
 
-> The local checkpoints prove the complete workflow and produce a useful classifier, but the current generator has not converged to plausible histopathology. Do not describe its noisy samples as realistic or use the measured 100-sample FID/KID as publication-quality evidence. Checkpoints, private data, generated batches, and result files remain intentionally excluded from Git.
+### Measured results
+
+Generation quality (1,000 synthetic images per set vs a class-matched real reference set from train patients):
+
+| Set | Pipeline | FID ↓ | KID ↓ | Separability by linear probe (50% ideal) | Near-duplicates |
+|---|---|---:|---:|---:|---:|
+| A | GAN only | 143.7 | 0.113 | 99.3% ± 0.3 | 0 |
+| B | Classical diffusion + GAN | **71.6** | **0.038** | 86.0% ± 0.9 | 0 |
+| C | Quantum diffusion + GAN | 77.6 | 0.041 | **84.3% ± 1.7** | 0 |
+
+The previous prototype's quantum generator measured FID 451 / KID 0.558 (pure noise). The GAN-only baseline mode-collapses. Quantum (C) and classical (B) conditioning reach comparable quality: B is slightly better by FID/KID, C slightly harder to separate from real tissue. With this sample size neither difference is conclusive.
+
+Downstream diagnosis (EfficientNet-B0, 12 epochs, identical seed; synthetic images only added to *training* data):
+
+| Regime | Training data | Test acc | Test F1 | Test ROC-AUC | Test specificity |
+|---|---|---:|---:|---:|---:|
+| C1 | 5,315 real | 83.2% | 0.883 | 0.884 | 63.6% |
+| C3 | real + 1,000 classical synthetic (B) | 83.1% | 0.888 | 0.893 | 53.5% |
+| C4 | real + 1,000 quantum synthetic (C) | 82.4% | 0.877 | 0.864 | 63.8% |
+| C4-filtered | real + 782 quantum synthetic kept by the C1 teacher (confidence ≥ 0.9) | **85.3%** | **0.897** | **0.925** | **69.3%** |
+| C4-balanced | real + 1,843 quantum synthetic benign (class-balanced) | 82.2% | 0.882 | 0.875 | 49.6% |
+
+Test = 1,575 images from 15 held-out patients. Adding *all* synthetic images (C3, C4) gives no measurable benefit: those differences are within single-run variance. A likely reason is the resolution gap, since synthetic 64×64 images upsampled to 224×224 are blurrier than real 700×460 scans.
+
+Follow-up (`python scripts/run_synthetic_variants.py`): with a single seed, **teacher-filtered** quantum synthetic data (C4-filtered) beat the real-only baseline on every test metric. Class-balancing with synthetic benign images (C4-balanced) hurt specificity, which suggests synthetic benign tissue is not yet faithful enough to stand in for real benign tissue. The teacher C1 is trained on train patients only, so filtering does not leak validation or test information.
+
+Multi-seed check (`python scripts/run_seed_study.py`, 3 training seeds, test set):
+
+| Regime | Accuracy | ROC-AUC | Specificity |
+|---|---:|---:|---:|
+| C1 · real only | 82.6% ± 1.2 | 0.883 ± 0.004 | 59.9% ± 3.3 |
+| C4-filtered | 83.2% ± 2.6 | 0.884 ± 0.049 | 63.2% ± 10.6 |
+
+**The single-seed gain does not hold up.** Averaged over seeds, C4-filtered matches the real-only baseline, and adding synthetic images makes training markedly less stable (per-seed AUC 0.925 / 0.897 / 0.829). Conclusion: in this setup, quantum-generated 64×64 images reach realistic tissue texture and class fidelity, but do not yet provide a reliable diagnostic benefit. Higher-resolution generation is the most promising next step.
+
+> Research software. Quantum circuits are simulated on classical hardware; no quantum advantage is claimed. Synthetic images are not patient data and nothing here is for clinical use.
+
+### Running the app
+
+```powershell
+.\run_app.ps1            # builds the UI if needed, then serves UI + API on http://127.0.0.1:8000
+.\run_app.ps1 -Dev       # API on :8000 plus Vite hot-reload UI on :5173
+```
+
+The React dashboard (React Bits components, light and dark themes) has pages for Overview, Dataset, Quantum circuit, Generate, Training, Classify, Explain and Results. Training, batch generation and evaluation run as background jobs with live progress and a Stop button, queued one at a time on the GPU.
 
 ## Architecture
 
@@ -176,9 +218,26 @@ Verify the runtime:
 python -c "import torch; print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
 ```
 
+### 3. Enable plain-language Grad-CAM explanations
+
+The explainability page sends Grad-CAM summary statistics to Groq and displays a
+clear explanation of what the heatmap means. The uploaded image is not sent to
+Groq. Configure the key in the backend environment; never commit it to a file:
+
+```powershell
+Copy-Item .env.example .env
+# Edit .env and replace the placeholder with your Groq key.
+```
+
+The backend loads `.env` from the repository root when it starts. Restart the
+backend after changing the file.
+
+If `GROQ_API_KEY` is not set or the service is unavailable, the page displays a
+local explanation and keeps the Grad-CAM images available.
+
 If `nvidia-smi` sees a GPU but PyTorch prints `False`, a CPU-only PyTorch wheel is installed. Reinstall from `requirements-cuda.txt` inside the active Python 3.11 virtual environment.
 
-### 2. Prepare and inspect BreakHis
+### 4. Prepare and inspect BreakHis
 
 ```powershell
 python scripts/prepare_dataset.py

@@ -37,13 +37,19 @@ def parse_args():
     parser.add_argument("--class-name", choices=("benign", "malignant"), required=True)
     parser.add_argument("--num-images", type=int, default=50)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--guidance-scale", type=float, help="Classifier-free guidance (default: config)")
+    parser.add_argument("--out-dir", help="Folder name under data/generated (default: the ablation id)")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
     config = reload_config(args.config)
-    set_seed(args.seed)
+    class_label_for_seed = 0 if args.class_name == "benign" else 1
+    # Independent noise per class: with one shared seed, benign image i and
+    # malignant image i would start from identical noise and be near-twins.
+    seed = args.seed + 1_000_003 * class_label_for_seed
+    set_seed(seed)
     spec = CORE_CONFIGS[args.ablation]
     class_label = 0 if args.class_name == "benign" else 1
 
@@ -83,9 +89,10 @@ def main() -> int:
         use_gan=spec["gan"],
         sampling_method=config.sampling_method,
         ddim_steps=config.ddim_steps,
-        seed=args.seed,
+        seed=seed,
+        guidance_scale=args.guidance_scale if args.guidance_scale is not None else config.guidance_scale,
     )
-    destination = Path(config.generation_save_dir) / args.ablation
+    destination = Path(config.generation_save_dir) / (args.out_dir or args.ablation)
     paths = pipeline.save_generated_images(
         images,
         args.class_name,
@@ -99,7 +106,8 @@ def main() -> int:
             "gan": spec["gan"],
             "sampling_method": config.sampling_method,
             "diffusion_steps": config.ddim_steps,
-            "seed": args.seed,
+            "guidance_scale": args.guidance_scale if args.guidance_scale is not None else config.guidance_scale,
+            "seed": seed,
         },
     )
     print(json.dumps({"generated": len(paths), "directory": str(destination)}, indent=2))

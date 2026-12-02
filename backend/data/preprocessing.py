@@ -57,12 +57,22 @@ def get_train_transforms(
     
     if aug_config.get("random_crop", True):
         # RandomResizedCrop for scale variation
-        transforms.append(A.RandomResizedCrop(
-            size=(image_size, image_size),
-            scale=(0.8, 1.0),
-            ratio=(0.9, 1.1),
-            p=0.3,
-        ))
+        crop_kwargs = {
+            "scale": (0.8, 1.0),
+            "ratio": (0.9, 1.1),
+            "p": 0.3,
+        }
+        # Albumentations 1.x takes separate height/width; 2.x takes size.
+        # Supporting both keeps the dashboard functional in existing local
+        # environments while requirements pin the newer API for clean installs.
+        try:
+            transforms.append(A.RandomResizedCrop(
+                size=(image_size, image_size), **crop_kwargs
+            ))
+        except TypeError:
+            transforms.append(A.RandomResizedCrop(
+                height=image_size, width=image_size, **crop_kwargs
+            ))
     
     # Color augmentations (subtle for histopathology)
     if aug_config.get("brightness_contrast", True):

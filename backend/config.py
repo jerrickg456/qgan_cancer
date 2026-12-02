@@ -76,6 +76,7 @@ class Config:
         self.quantum_interface = q.get("interface", "torch")
         self.quantum_diff_method = q.get("diff_method", "backprop")
         self.quantum_force_float32 = q.get("force_float32", True)
+        self.quantum_simulator = q.get("simulator", "torch")
         
         # Latent
         lt = self._cfg.get("conditioning", {})
@@ -98,6 +99,10 @@ class Config:
         self.ema_decay = diff.get("ema_decay", 0.999)
         self.sampling_method = diff.get("sampling_method", "ddpm")
         self.ddim_steps = diff.get("ddim_steps", 50)
+        self.prediction_type = diff.get("prediction_type", "eps")
+        self.cond_drop_prob = diff.get("cond_drop_prob", 0.0)
+        self.guidance_scale = diff.get("guidance_scale", 1.0)
+        self.diffusion_warmup_steps = diff.get("warmup_steps", 0)
         self.diffusion_sample_every = diff.get("sample_every_epochs", 5)
         
         # GAN

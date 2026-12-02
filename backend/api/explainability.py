@@ -1,80 +1,76 @@
-"""Explainability API endpoints — Grad-CAM."""
+"""Explainability API — Grad-CAM on uploads, dataset samples, or synthetic images."""
+
+from __future__ import annotations
 
 import base64
 import io
 from typing import Optional
 
-import numpy as np
-import torch
-from fastapi import APIRouter, File, UploadFile, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from PIL import Image
+from pydantic import BaseModel
 
-from backend.config import get_config
+from backend.api import registry
+from backend.api.classification import load_path, load_upload, to_tensor
 
 router = APIRouter()
 
 
-@router.post("/explain")
-async def explain_prediction(file: UploadFile = File(...)):
-    """Generate Grad-CAM explanation for an uploaded image."""
-    from backend.models.classifier import HistopathologyClassifier
+def _png(array) -> str:
+    buffer = io.BytesIO()
+    Image.fromarray(array).save(buffer, format="PNG")
+    return f"data:image/png;base64,{base64.b64encode(buffer.getvalue()).decode()}"
+
+
+async def _explain(img_np, regime: Optional[str]) -> dict:
     from backend.models.explainability import GradCAM
-    from backend.data.preprocessing import get_eval_transforms
-    from pathlib import Path
-    
-    config = get_config()
-    
-    # Load image
-    contents = await file.read()
-    img = Image.open(io.BytesIO(contents)).convert("RGB")
-    img_np = np.array(img)
-    
-    # Preprocess
-    transform = get_eval_transforms(config.classifier_image_size)
-    transformed = transform(image=img_np)
-    img_tensor = transformed["image"].unsqueeze(0).to(config.device)
-    
-    # Load classifier
-    model = HistopathologyClassifier(
-        num_classes=config.num_classes,
-        pretrained=config.classifier_pretrained,
-        input_size=config.classifier_image_size,
-    )
-    
-    ckpt_path = (
-        Path(config.checkpoint_dir)
-        / "classifier"
-        / config.classifier_active_regime
-        / "best.pt"
-    )
-    is_trained = False
-    if ckpt_path.exists():
-        ckpt = torch.load(ckpt_path, map_location=config.device, weights_only=False)
-        model.load_state_dict(ckpt["model_state_dict"])
-        is_trained = True
-    
-    if not is_trained:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Classifier checkpoint not found: {ckpt_path}. Train a classifier first.",
-        )
-    model = model.to(config.device).eval()
-    
-    # Generate Grad-CAM
-    grad_cam = GradCAM(model)
-    result = grad_cam.generate(img_tensor)
-    
-    # Encode images as base64
+    from backend.utils.groq_explainer import explain_grad_cam_with_groq, grad_cam_summary
+
+    try:
+        regime = registry.resolve_regime(regime)
+        model = registry.get_classifier(regime)
+    except (FileNotFoundError, ValueError) as error:
+        raise HTTPException(409, str(error)) from error
+
+    with registry._lock:  # Grad-CAM registers hooks on the shared cached model.
+        grad_cam = GradCAM(model)
+        try:
+            result = grad_cam.generate(to_tensor(img_np))
+        finally:
+            remove = getattr(grad_cam, "remove_hooks", None)
+            if callable(remove):
+                remove()
+        model.eval()
+    summary = grad_cam_summary(result["cam_raw"])
+    ai_explanation = await explain_grad_cam_with_groq(result["prediction"], summary)
     response = {
         "prediction": result["prediction"],
+        "regime": regime,
+        "regime_name": registry.CLASSIFIER_REGIMES[regime]["name"],
         "disclaimer": result["disclaimer"],
-        "model_trained": is_trained,
+        "model_trained": True,
+        "grad_cam_summary": summary,
+        "ai_explanation": ai_explanation,
     }
-    
-    for key in ["original", "heatmap", "overlay"]:
-        pil_img = Image.fromarray(result[key])
-        buffer = io.BytesIO()
-        pil_img.save(buffer, format="PNG")
-        response[key] = f"data:image/png;base64,{base64.b64encode(buffer.getvalue()).decode()}"
-    
+    for key in ("original", "heatmap", "overlay"):
+        response[key] = _png(result[key])
+    return response
+
+
+@router.post("/explain")
+async def explain_prediction(file: UploadFile = File(...), regime: Optional[str] = Form(None)):
+    """Generate a Grad-CAM explanation for an uploaded image."""
+    return await _explain(load_upload(await file.read()), regime or None)
+
+
+class ExplainPathRequest(BaseModel):
+    path: str
+    regime: Optional[str] = None
+
+
+@router.post("/explain/path")
+async def explain_path(request: ExplainPathRequest):
+    """Grad-CAM for a synthetic image (data/generated) or a BreakHis dataset image."""
+    response = await _explain(load_path(request.path), request.regime)
+    response["path"] = request.path
     return response
